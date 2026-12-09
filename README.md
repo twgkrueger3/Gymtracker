@@ -6,12 +6,15 @@ Web-Version der iPhone-App „GymTracker“. Sie läuft im Browser, lässt sich 
 
 Alles aus der iPhone-App:
 
-- **Training:** Pläne Push, Pull und Leg mit „Als Nächstes“, freies Training, laufendes Training minimieren und fortsetzen.
+- **Training:** Pläne Push, Pull und Leg, freies Training, laufendes Training minimieren und fortsetzen. Ein Tipp auf eine Plankarte zeigt den Plan mit den Gewichten fürs nächste Mal, gestartet wird nur über den Play-Button (oder „Training starten“ in der Vorschau).
+- **Vorschlag „Als Nächstes“:** der Plan, der am längsten nicht abgeschlossen wurde. Nie trainierte Pläne kommen zuerst.
+- **Automatisches Ende:** Ein Training, das 6 Stunden läuft, wird beendet. Als Endzeit zählt der letzte abgehakte Satz. Ist kein Satz abgehakt, wird es verworfen. Ab der 5. Stunde steht die Uhrzeit oben im Training.
 - **Im Training:** Fortschritt oben, die aktuelle Übung klappt auf, großer Satz mit +/− für Gewicht und Wiederholungen, „Satz erledigt“ startet den Pausen-Timer und springt zur nächsten Übung. Einseitige Übungen mit L/R, Varianten-Umschalter (z. B. Beinpresse), „Später machen“, „Übung tauschen“, „Übung entfernen“, Sätze hinzufügen und löschen.
 - **Steigerung:** Hast du beim letzten Mal in allen Sätzen die höchste Ziel-Wiederholungszahl geschafft, schlägt die App das nächste Gewicht vor. Sonst übernimmt sie die Werte vom letzten Mal (bevorzugt aus demselben Plan).
 - **Stoppuhr** für Zeitübungen wie Dead Hang, mit 3 Sekunden Vorlauf.
 - **Zusammenfassung** mit Dauer, Sätzen, Volumen und neuen Bestleistungen 🏆.
 - **Verlauf:** Wochenstatistik mit Sätzen pro Muskelgruppe, Monatskalender in den Planfarben, alle Trainings zum Ansehen und Nachbearbeiten.
+- **Körpergewicht:** im Tab Training oder Verlauf eintragen (ein Wert pro Tag, auch nachträglich), mit Verlauf über 1 Monat, 3 Monate, 1 Jahr oder alles, Veränderung der letzten 4 Wochen und Liste aller Einträge.
 - **Pläne** und **Übungen** bearbeiten, inkl. Diagramm „Höchstes Gewicht pro Training“, Bestleistung, geschätztem 1RM, Geräte-Einstellung und Variantengruppe.
 
 **Unterschiede zur iPhone-App**
@@ -47,7 +50,7 @@ Die Daten liegen im Speicher der Web-App auf dem iPhone. Löschst du das Icon vo
 
 ## 4. Updates
 
-Wenn sich der App-Code ändert, die geänderten Dateien hochladen und in `sw.js` die Zeile `const VERSION = 'gymtracker-web-1'` erhöhen (z. B. auf `-2`). Die App holt die neue Version beim nächsten Start mit Internet.
+Wenn sich der App-Code ändert, die geänderten Dateien hochladen und in `sw.js` die Zeile `const VERSION = 'gymtracker-web-2'` erhöhen (z. B. auf `-3`). Die App holt die neue Version beim nächsten Start mit Internet.
 
 ## Lokal am Mac ansehen
 
