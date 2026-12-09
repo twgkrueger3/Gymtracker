@@ -166,6 +166,7 @@ const I = {
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>',
   play: '<path d="M6 3l14 9-14 9z"/>',
   refresh: '<path d="M1 4v6h6M23 20v-6h-6"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4-4.64 4.36A9 9 0 0 1 3.51 15"/>',
+  scale: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 9.5a6 6 0 0 1 8 0M12 9.5l1.2-2"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>'
 };
 export function icon(name, cls = '') {

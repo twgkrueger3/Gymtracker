@@ -3,7 +3,7 @@
 import {
   store, sortedEntries, sortedSets, doneSets, isComplete, setsSummary, workoutTitle, setCount, plannedSetCount,
   totalVolume, workoutDuration, formatKg, formatDuration, fmtNum, parseNum, round2, planColor, targetText,
-  weightUnit, variantLabel, MUSCLE_GROUPS, KINDS, newExercise, fmtDate, volumeText
+  weightUnit, variantLabel, MUSCLE_GROUPS, KINDS, newExercise, fmtDate, volumeText, AUTO_FINISH_MS
 } from './store.js';
 import { ui, VIEWS, act, render, pop, push, openModal, closeModal, actionSheet, toast, esc, icon, navBtn, section, row, seg, empty } from './ui.js';
 import { needTick, requestWakeLock, releaseWakeLock, unlockAudio } from './device.js';
@@ -164,7 +164,8 @@ function progressHeader(w, entries, tint) {
   const fin = entries.filter(isComplete).length;
   return `<div class="pad"><div class="line base"><span class="clock num">${formatDuration((Date.now() - w.date) / 1000)}</span><span class="grow"></span>
     <div class="right"><div class="small bold">${fin} / ${entries.length} Übungen</div><div class="cap">${done} / ${total} Sätze</div></div></div>
-    <div class="prog"><div style="width:${total ? (done / total * 100).toFixed(1) : 0}%;background:${tint}"></div></div></div>`;
+    <div class="prog"><div style="width:${total ? (done / total * 100).toFixed(1) : 0}%;background:${tint}"></div></div>
+    ${Date.now() - w.date > AUTO_FINISH_MS - 3600000 ? `<div class="cap">Wird um ${fmtDate(w.date + AUTO_FINISH_MS, { hour: '2-digit', minute: '2-digit' })} Uhr automatisch beendet.</div>` : ''}</div>`;
 }
 
 // ---------- Eine Übung ----------
