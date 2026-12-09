@@ -1,5 +1,5 @@
 // Offline-Cache. Bei einem Update der App VERSION erhöhen.
-const VERSION = 'gymtracker-web-1';
+const VERSION = 'gymtracker-web-2';
 const FILES = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/app.js', './js/ui.js', './js/store.js', './js/device.js', './js/views-workout.js', './js/views-main.js', './icons/icon.svg'

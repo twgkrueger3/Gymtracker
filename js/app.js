@@ -1,7 +1,7 @@
 // App-Hülle: Tabs, Navigationsleisten, Sheets, Aktionsblätter, Takt, Offline
-import { store } from './store.js';
-import { ui, VIEWS, act, render, pop, closeModal, setRender, paint, resetHandlers, installEvents, esc, icon, navBtn } from './ui.js';
-import { takeTick, beep, unlockAudio, requestWakeLock } from './device.js';
+import { store, workoutTitle } from './store.js';
+import { ui, VIEWS, act, render, pop, closeModal, setRender, paint, resetHandlers, installEvents, esc, icon, navBtn, toast } from './ui.js';
+import { takeTick, beep, unlockAudio, requestWakeLock, releaseWakeLock } from './device.js';
 import './views-workout.js';
 import './views-main.js';
 
@@ -77,6 +77,19 @@ setRender(() => {
 installEvents(root);
 store.onChange(render);
 
+// Nach 6 Stunden wird ein laufendes Training automatisch beendet
+function checkAutoFinish() {
+  const r = store.autoFinish();
+  if (!r) return;
+  ui.modals = ui.modals.filter(m => !['workout', 'hang'].includes(m.pages[0].view));
+  releaseWakeLock();
+  toast(r.discarded
+    ? 'Training nach 6 Stunden ohne erledigten Satz verworfen'
+    : `${workoutTitle(r.workout)} nach 6 Stunden automatisch beendet`);
+}
+checkAutoFinish();
+setInterval(checkAutoFinish, 30000);
+
 // Pausenende: Ton (wenn die App offen ist)
 setInterval(() => {
   const r = store.state.rest;
@@ -102,6 +115,7 @@ root.addEventListener('focusin', e => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
+    checkAutoFinish();
     if (ui.modals.some(m => m.pages[0].view === 'workout')) requestWakeLock();
     render();
   }

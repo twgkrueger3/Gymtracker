@@ -1,6 +1,7 @@
 // Datenmodell, Startdaten und Trainingslogik (entspricht Models.swift, SeedData.swift, WorkoutLogic.swift)
 
 const KEY = 'gymtracker-data-v1';
+export const AUTO_FINISH_MS = 6 * 3600 * 1000;
 const SETTINGS_KEY = 'gymtracker-settings-v1';
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -129,7 +130,7 @@ function seedState() {
     id: uid(), name: p.name, order: pi, colorName: p.color, createdAt: now,
     items: p.items.map(([n, sets, w], ii) => ({ id: uid(), order: ii, sets, startWeight: w, exerciseId: byName[n]?.id || null }))
   }));
-  return { version: 1, exercises, plans, workouts: [], rest: null };
+  return { version: 1, exercises, plans, workouts: [], bodyWeights: [], rest: null };
 }
 
 // ---------- Speicher ----------
@@ -142,6 +143,7 @@ export const store = {
   load() {
     try { this.state = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { this.state = null; }
     if (!this.state || !Array.isArray(this.state.exercises)) { this.state = seedState(); this.persist(); }
+    if (!Array.isArray(this.state.bodyWeights)) this.state.bodyWeights = [];
     try { Object.assign(this.settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch { /* egal */ }
   },
   persist() {
@@ -276,12 +278,39 @@ export const store = {
   },
 
   /** Entfernt nicht abgehakte Sätze und schließt das Training ab. */
-  finish(workout) {
+  finish(workout, endedAt = Date.now()) {
     for (const e of workout.entries) e.sets = e.sets.filter(s => s.isDone);
     workout.entries = workout.entries.filter(e => e.sets.length);
-    workout.endedAt = Date.now();
+    workout.endedAt = endedAt;
     workout.isFinished = true;
     this.state.rest = null;
+    this.changed();
+  },
+
+  /**
+   * Beendet ein Training, das seit 6 Stunden läuft. Als Ende zählt der letzte abgehakte Satz.
+   * Ohne abgehakten Satz wird es verworfen. Liefert {workout, discarded} oder null.
+   */
+  autoFinish() {
+    const w = this.activeWorkout;
+    if (!w || Date.now() - w.date < AUTO_FINISH_MS) return null;
+    const times = w.entries.flatMap(e => e.sets.filter(s => s.isDone).map(s => s.completedAt || w.date));
+    if (!times.length) { this.deleteWorkout(w); return { workout: w, discarded: true }; }
+    this.finish(w, Math.min(Math.max(...times), w.date + AUTO_FINISH_MS));
+    return { workout: w, discarded: false };
+  },
+
+  // ----- Körpergewicht -----
+  get bodyWeights() { return [...this.state.bodyWeights].sort((a, b) => a.date - b.date); },
+  addBodyWeight(kg, date = Date.now()) {
+    // ein Eintrag pro Tag: gleicher Tag wird überschrieben
+    const same = this.state.bodyWeights.find(b => sameDay(b.date, date));
+    if (same) { same.kg = kg; same.date = date; }
+    else this.state.bodyWeights.push({ id: uid(), date, kg });
+    this.changed();
+  },
+  deleteBodyWeight(entry) {
+    this.state.bodyWeights = this.state.bodyWeights.filter(b => b.id !== entry.id);
     this.changed();
   },
 
@@ -291,15 +320,36 @@ export const store = {
     this.changed();
   },
 
-  /** Nächster Plan in der Reihenfolge (Push → Pull → Leg → …). */
+  /** Datum des letzten abgeschlossenen Trainings eines Plans (oder null). */
+  lastDone(plan) {
+    return this.finishedWorkouts.find(w => w.planName === plan.name)?.date ?? null;
+  },
+
+  /** Vorschlag: der Plan, der am längsten nicht abgeschlossen wurde (nie trainiert zuerst, sonst nach Reihenfolge). */
   nextPlan() {
-    const plans = this.plans;
-    if (!plans.length) return null;
-    const names = new Set(plans.map(p => p.name));
-    const last = this.finishedWorkouts.find(w => names.has(w.planName));
-    if (!last) return plans[0];
-    const i = plans.findIndex(p => p.name === last.planName);
-    return plans[(i + 1) % plans.length];
+    let best = null, bestDate = Infinity;
+    for (const p of this.plans) {
+      const d = this.lastDone(p) ?? -Infinity;
+      if (d < bestDate) { best = p; bestDate = d; }
+    }
+    return best;
+  },
+
+  /** Was ein Plan beim Start vorbelegen würde – für die Vorschau (wie fillSets, ohne etwas anzulegen). */
+  planPreview(plan) {
+    return [...plan.items].sort((a, b) => a.order - b.order).map(item => {
+      const ex = this.exercise(item.exerciseId);
+      if (!ex) return { item, ex: null };
+      let prev = this.lastEntry(ex.id, Date.now() + 1, null, plan.name);
+      if (prev && item.startWeight > 0 && prev.workout.planName !== plan.name) prev = null;
+      const prevSets = prev ? doneSets(prev.entry) : [];
+      let suggested = null;
+      if (ex.kind !== 'time' && prevSets.length && prevSets.every(s => s.reps >= ex.targetRepsMax)) {
+        suggested = Math.max(...prevSets.map(s => s.weight)) + ex.increment;
+      }
+      const start = item.startWeight > 0 ? item.startWeight : ex.defaultWeight > 0 ? ex.defaultWeight : 20;
+      return { item, ex, prev, suggested, start };
+    });
   },
 
   /** Neue Bestleistungen in diesem Training, als Text. */
@@ -366,7 +416,7 @@ export const store = {
     if (!data || !Array.isArray(data.exercises) || !Array.isArray(data.plans) || !Array.isArray(data.workouts)) {
       throw new Error('Das ist keine Gymtracker-Sicherung.');
     }
-    this.state = { version: 1, rest: null, ...data };
+    this.state = { version: 1, rest: null, bodyWeights: [], ...data };
     this.changed();
   },
   reset() { this.state = seedState(); this.changed(); }
