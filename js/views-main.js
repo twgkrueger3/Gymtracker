@@ -4,9 +4,9 @@ import {
   store, sortedEntries, setsSummary, workoutTitle, setCount, plannedSetCount, totalVolume, workoutDuration,
   formatKg, formatDuration, fmtNum, parseNum, round2, planColor, planColorTitle, PLAN_COLORS, MUSCLE_GROUPS, KINDS,
   INCREMENTS, weightUnit, doneSets, bestWeight, bestDuration, bestOneRepMax, fmtDate, relativeDay, startOfWeek,
-  sameDay, volumeText, uid
+  sameDay, volumeText, uid, targetText
 } from './store.js';
-import { ui, VIEWS, act, render, push, pop, openModal, closeModal, actionSheet, toast, esc, icon, navBtn, section, row, empty, switchRow, stepper, shareFile } from './ui.js';
+import { ui, VIEWS, act, render, push, pop, openModal, closeModal, actionSheet, toast, esc, icon, navBtn, section, row, empty, switchRow, stepper, shareFile, seg } from './ui.js';
 import { needTick } from './device.js';
 import { startWorkout, openWorkout, statTile, exerciseLabel, groupedExercises, searchBar, selectRow } from './views-workout.js';
 
@@ -29,17 +29,18 @@ VIEWS.home = () => {
     const isNext = next && plan.id === next.id;
     const last = store.finishedWorkouts.find(w => w.planName === plan.name);
     const names = [...plan.items].sort((a, b) => a.order - b.order).map(i => store.exercise(i.exerciseId)?.name).filter(Boolean).join(' · ');
-    body += `<button class="plancard ${isNext ? 'next' : ''}" style="--c:${c}" data-a="${act(() => startWorkout(plan))}">
+    body += `<div class="plancard ${isNext ? 'next' : ''}" style="--c:${c}" role="button" tabindex="0" data-a="${act(() => push('planView', { id: plan.id }))}">
       <i class="stripe"></i>
       <div class="col">
         <div class="line"><b class="h2">${esc(plan.name)}</b>${isNext ? '<span class="badge" style="--c:var(--pc)">Als Nächstes</span>' : ''}</div>
         <span class="cap clamp2">${esc(names)}</span>
         <span class="cap">${plan.items.length} Übungen · ${last ? 'Zuletzt ' + relativeDay(last.date) : 'Noch nie trainiert'}</span>
       </div>
-      <span class="playc">${icon('play')}</span>
-    </button>`;
+      <button class="playc" data-a="${act(() => startWorkout(plan))}" aria-label="${esc(plan.name)} starten">${icon('play')}</button>
+    </div>`;
   }
   body += `<button class="secondary big wide" data-a="${act(() => startWorkout(null))}">${icon('plus')}Freies Training</button></section>`;
+  body += section({ header: 'Körpergewicht', body: bodyWeightRow() });
   return {
     title: 'Training',
     right: navBtn(icon('gear'), act(() => openModal('settings')), { label: 'Einstellungen' }),
@@ -47,12 +48,114 @@ VIEWS.home = () => {
   };
 };
 
+// ========== Plan ansehen (ohne zu starten) ==========
+VIEWS.planView = pg => {
+  const plan = store.plan(pg.p.id);
+  if (!plan) return { title: 'Plan', body: empty('Diesen Plan gibt es nicht mehr.') };
+  const c = planColor(plan.colorName);
+  const last = store.lastDone(plan);
+  const isNext = store.nextPlan()?.id === plan.id;
+  const preview = store.planPreview(plan);
+  const totalSets = preview.reduce((a, p) => a + (p.ex?.kind === 'unilateral' ? 2 : 1) * p.item.sets, 0);
+  let body = `<section class="sec"><div class="planhead" style="--c:${c}"><i class="stripe"></i><div class="col">
+    <div class="line"><b class="h2">${esc(plan.name)}</b>${isNext ? `<span class="badge" style="--c:${c}">Als Nächstes</span>` : ''}</div>
+    <span class="cap">${preview.length} Übungen · ${totalSets} Sätze · ${last ? 'Zuletzt ' + relativeDay(last) : 'Noch nie trainiert'}</span></div></div></section>`;
+  body += section({ header: 'Übungen', body: preview.map(({ item, ex, prev, suggested, start }, i) => {
+    if (!ex) return row(`<span class="sbadge">${i + 1}</span><span class="muted">Gelöschte Übung</span>`);
+    const sets = `${item.sets} ${item.sets === 1 ? 'Satz' : 'Sätze'}${ex.kind === 'unilateral' ? ' pro Seite' : ''}`;
+    let plan_;
+    if (ex.kind === 'time') plan_ = `${sets} · Ziel ${formatDuration(ex.targetSeconds)}`;
+    else if (suggested != null) plan_ = `${sets} · ${formatKg(suggested)} × ${ex.targetRepsMin}`;
+    else if (prev) plan_ = `${sets} · wie zuletzt`;
+    else plan_ = `${sets} · ${formatKg(start)} × ${ex.targetRepsMin}`;
+    return row(`<span class="sbadge">${i + 1}</span><div class="col">
+      <b class="ell">${esc(ex.name)}</b>
+      <span class="sub">${esc(plan_)}</span>
+      ${prev ? `<span class="cap">Zuletzt (${fmtDate(prev.workout.date, { day: 'numeric', month: 'short' })}): ${esc(setsSummary(prev.entry))}</span>` : ''}
+      ${suggested != null ? `<span class="cap green bold">Steigerung: ${formatKg(suggested)} (+${formatKg(ex.increment)})</span>` : ''}
+    </div>`, { a: act(() => push('exercise', { id: ex.id })), chevron: true });
+  }).join('') || row('<span class="muted">Noch keine Übungen im Plan.</span>') });
+  body += section({ body: row(`${icon('sliders')}<span>Plan bearbeiten</span>`, { cls: 'link', a: act(() => push('planEdit', { id: plan.id })) }) });
+  return {
+    title: plan.name,
+    body,
+    bottom: `<div class="nextstep"><button class="primary big wide" style="background:${c}" data-a="${act(() => startWorkout(plan))}">${icon('play')}Training starten</button></div>`
+  };
+};
+
+// ========== Körpergewicht ==========
+function bodyWeightRow() {
+  const list = store.bodyWeights;
+  const last = list[list.length - 1];
+  const inner = last
+    ? `<div class="col"><span>Aktuell <b class="num">${fmtNum(last.kg)} kg</b></span><span class="cap">${relativeDay(last.date)}${trendText(list) ? ' · ' + trendText(list) : ''}</span></div>`
+    : `<div class="col"><span>Körpergewicht eintragen</span><span class="cap">und die Entwicklung verfolgen</span></div>`;
+  return row(`${icon('scale')}${inner}`, { a: act(() => push('bodyweight')), chevron: true, cls: 'bwrow' });
+}
+
+/** Veränderung gegenüber dem Wert von vor etwa 30 Tagen */
+function trendText(list) {
+  if (list.length < 2) return '';
+  const last = list[list.length - 1];
+  const ref = [...list].reverse().find(b => b.date <= last.date - 28 * 86400000) || list[0];
+  if (ref === last) return '';
+  const d = last.kg - ref.kg;
+  const days = Math.round((last.date - ref.date) / 86400000);
+  return `${d > 0 ? '+' : d < 0 ? '−' : '±'}${fmtNum(Math.abs(round2(d)))} kg in ${days} ${days === 1 ? 'Tag' : 'Tagen'}`;
+}
+
+const BW_RANGES = [{ value: 30, label: '1 Monat' }, { value: 90, label: '3 Monate' }, { value: 365, label: '1 Jahr' }, { value: 0, label: 'Alle' }];
+
+VIEWS.bodyweight = pg => {
+  const s = pg.s;
+  const list = store.bodyWeights;
+  const last = list[list.length - 1];
+  if (!s.init) Object.assign(s, { init: true, val: last ? fmtNum(last.kg) : '', day: toDateInput(Date.now()), range: 90 });
+  const save = () => {
+    const kg = parseNum(s.val);
+    if (kg == null || kg < 20 || kg > 400) { toast('Bitte ein Gewicht in kg eingeben'); return; }
+    const [y, m, d] = s.day.split('-').map(Number);
+    const date = sameDay(new Date(y, m - 1, d).getTime(), Date.now()) ? Date.now() : new Date(y, m - 1, d, 8).getTime();
+    store.addBodyWeight(round2(kg), date);
+    toast(`${fmtNum(round2(kg))} kg eingetragen`);
+  };
+  let body = section({ header: 'Neuer Eintrag', body:
+    row(`<span class="grow">Gewicht</span><input class="amount" type="text" inputmode="decimal" placeholder="0,0" value="${esc(s.val)}" data-in="${act(v => { s.val = v; })}"><span class="cap unit">kg</span>`) +
+    row(`<span class="grow">Datum</span><input class="date" type="date" value="${s.day}" max="${toDateInput(Date.now())}" data-ch="${act(v => { if (v) s.day = v; render(); })}">`) +
+    row(`${icon('plus')}<span>Eintragen</span>`, { cls: 'link', a: act(save) }),
+    footer: 'Pro Tag zählt ein Wert. Trägst du am selben Tag erneut ein, wird er ersetzt. Am besten immer morgens vor dem Frühstück wiegen.' });
+
+  if (list.length) {
+    const first = list[0];
+    const tiles = `<div class="tiles3">${statTile(fmtNum(last.kg) + ' kg', 'Aktuell')}${statTile(signed(last.kg - first.kg) + ' kg', 'Seit Beginn')}${statTile(fmtNum(round2(Math.min(...list.map(b => b.kg)))) + ' kg', 'Tiefstwert')}</div>`;
+    const from = s.range ? Date.now() - s.range * 86400000 : -Infinity;
+    const pts = list.filter(b => b.date >= from).map(b => ({ t: b.date, v: b.kg }));
+    body += `<section class="sec">${tiles}</section>`;
+    body += section({ header: 'Entwicklung', body: `<div class="pad"><div class="mb">${seg(BW_RANGES, s.range, v => { s.range = v; s.sel = null; render(); })}</div>${pts.length
+      ? chart(pts, s, 'kg', false) : '<p class="sub center">Keine Einträge in diesem Zeitraum.</p>'}${trendText(list) ? `<p class="cap center">${esc(trendText(list))}</p>` : ''}</div>` });
+    body += section({ header: 'Alle Einträge', body: [...list].reverse().map((b, i, arr) => {
+      const prev = arr[i + 1];
+      const diff = prev ? `<span class="cap num">${signed(b.kg - prev.kg)}</span>` : '';
+      return row(`<span class="grow">${fmtDate(b.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>${diff}<b class="num">${fmtNum(b.kg)} kg</b>
+        <button class="iconbtn" data-a="${act(() => actionSheet(`Eintrag vom ${fmtDate(b.date, { day: 'numeric', month: 'long' })} löschen?`, [{ label: 'Löschen', destructive: true, fn: () => store.deleteBodyWeight(b) }]))}" aria-label="Löschen">${icon('trash')}</button>`);
+    }).join('') });
+  }
+  return { title: 'Körpergewicht', body };
+};
+
+const signed = d => `${d > 0 ? '+' : d < 0 ? '−' : '±'}${fmtNum(Math.abs(round2(d)))}`;
+function toDateInput(t) {
+  const d = new Date(t), p = x => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 // ========== Verlauf ==========
 VIEWS.history = pg => {
   const s = pg.s;
   if (!s.month) { const d = new Date(); s.month = new Date(d.getFullYear(), d.getMonth(), 1).getTime(); }
   const workouts = store.finishedWorkouts;
   let body = section({ header: 'Diese Woche', body: `<div class="pad">${weekStats(workouts)}</div>` });
+  body += section({ header: 'Körpergewicht', body: bodyWeightRow() });
   body += section({ body: `<div class="pad">${calendar(s, workouts)}</div>` });
   body += section({
     header: 'Alle Trainings',
@@ -248,19 +351,28 @@ function chart(points, s, unit, isTime) {
   let lo = Math.min(...vals), hi = Math.max(...vals);
   if (lo === hi) { lo = Math.max(0, lo - 5); hi = hi + 5; }
   const pad = (hi - lo) * 0.12; lo = Math.max(0, lo - pad); hi = hi + pad;
-  if (!isTime) { const st = niceStep((hi - lo) / 2); lo = Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st; if (hi - lo < 2 * st) hi = lo + 2 * st; }
-  const x = i => points.length === 1 ? L + (W - L - R) / 2 : L + i * (W - L - R) / (points.length - 1);
+  let ticks = [lo, (lo + hi) / 2, hi];
+  if (!isTime) {
+    const st = niceStep((hi - lo) / 3);
+    lo = Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st;
+    if (hi - lo < 2 * st) hi = lo + 2 * st;
+    ticks = [];
+    for (let v = lo; v <= hi + st / 2; v += st) ticks.push(round2(v));
+  }
+  // x nach Datum, damit Abstände zwischen den Einträgen stimmen
+  const t0 = points[0].t, t1 = points[points.length - 1].t;
+  const x = i => t1 === t0 ? L + (W - L - R) / 2 : L + (points[i].t - t0) / (t1 - t0) * (W - L - R);
   const y = v => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
-  const fmtV = v => isTime ? formatDuration(v) : fmtNum(Math.round(v * 10) / 10);
-  const ticks = [lo, (lo + hi) / 2, hi];
+  const fmtV = v => isTime ? formatDuration(v) : fmtNum(round2(v));
   const sel = s.sel != null && s.sel < points.length ? s.sel : points.length - 1;
   let svg = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Verlauf">`;
   ticks.forEach(t => { svg += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end" class="axis">${fmtV(t)}</text>`; });
   svg += `<text x="${L}" y="${H - 6}" class="axis">${fmtDate(points[0].t, { day: 'numeric', month: 'short' })}</text>`;
   if (points.length > 1) svg += `<text x="${W - R}" y="${H - 6}" text-anchor="end" class="axis">${fmtDate(points[points.length - 1].t, { day: 'numeric', month: 'short' })}</text>`;
   if (points.length > 1) svg += `<polyline class="ln" points="${points.map((p, i) => `${x(i)},${y(p.v)}`).join(' ')}"/>`;
+  const many = points.length > 30;
   points.forEach((p, i) => {
-    svg += `<circle cx="${x(i)}" cy="${y(p.v)}" r="${i === sel ? 6 : 4}" class="pt ${i === sel ? 'sel' : ''}"/>`;
+    if (!many || i === sel) svg += `<circle cx="${x(i)}" cy="${y(p.v)}" r="${i === sel ? 6 : 4}" class="pt ${i === sel ? 'sel' : ''}"/>`;
     svg += `<circle cx="${x(i)}" cy="${y(p.v)}" r="16" class="hit" data-a="${act(() => { s.sel = i; render(); })}"/>`;
   });
   svg += '</svg>';
