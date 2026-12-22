@@ -308,6 +308,7 @@ export const store = {
     // Der Verlauf zeigt die Übungen in der Reihenfolge, in der sie wirklich trainiert wurden
     [...workout.entries].sort((a, b) => completedTime(a) - completedTime(b) || a.order - b.order).forEach((e, i) => { e.order = i; });
     delete workout.focusId;
+    delete workout.collapsedId;
     workout.endedAt = endedAt;
     workout.isFinished = true;
     this.state.rest = null;

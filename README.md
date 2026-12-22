@@ -10,7 +10,7 @@ Alles aus der iPhone-App:
 - **Vorschlag „Als Nächstes“:** der Plan, der am längsten nicht abgeschlossen wurde. Nie trainierte Pläne kommen zuerst.
 - **Automatisches Ende:** Ein Training, das 6 Stunden läuft, wird beendet. Als Endzeit zählt der letzte abgehakte Satz. Ist kein Satz abgehakt, wird es verworfen. Ab der 5. Stunde steht die Uhrzeit oben im Training.
 - **Im Training:** Fortschritt oben, die aktuelle Übung klappt auf, großer Satz mit +/− für Gewicht und Wiederholungen, „Satz erledigt“ startet den Pausen-Timer und springt zur nächsten Übung. Einseitige Übungen mit L/R, Varianten-Umschalter (Beinpresse, Calf Raises), „Später machen“, „Übung tauschen“, „Übung entfernen“, Sätze hinzufügen und löschen.
-- **Reihenfolge nach deinem Training:** Ein Tipp auf eine offene Übung zieht sie vor. Erledigte Übungen stehen oben, in der Reihenfolge, in der du sie beendet hast. So stehen sie danach auch im Verlauf.
+- **Reihenfolge nach deinem Training:** Ein Tipp auf eine offene Übung zieht sie vor. Erledigte Übungen stehen oben, in der Reihenfolge, in der du sie beendet hast. So stehen sie danach auch im Verlauf. Ein Tipp auf den Namen der aktuellen Übung klappt sie ein und wieder aus.
 - **Trainierte Muskeln in 3D:** bei jedem Plan, jeder Übung und jedem abgeschlossenen Training. Bei Übungen sind Hauptmuskeln und unterstützende Muskeln eingefärbt, bei Trainings die Sätze pro Muskel (als Hauptmuskel ganz, unterstützend halb gezählt). Das schätzt den Trainingsreiz und ist keine Messung der Muskelspannung. Die Ausführung (z. B. beim Deadlift) lässt sich in der Übung ändern.
 - **Steigerung:** Hast du beim letzten Mal in allen Sätzen die höchste Ziel-Wiederholungszahl geschafft, schlägt die App das nächste Gewicht vor. Sonst übernimmt sie die Werte vom letzten Mal (bevorzugt aus demselben Plan).
 - **Stoppuhr** für Zeitübungen wie Dead Hang, mit 3 Sekunden Vorlauf.
@@ -52,7 +52,7 @@ Die Daten liegen im Speicher der Web-App auf dem iPhone. Löschst du das Icon vo
 
 ## 4. Updates
 
-Wenn sich der App-Code ändert, die geänderten Dateien hochladen und in `sw.js` die Zeile `const VERSION = 'gymtracker-web-3'` erhöhen (z. B. auf `-4`). Die App holt die neue Version beim nächsten Start mit Internet.
+Wenn sich der App-Code ändert, die geänderten Dateien hochladen und in `sw.js` die Zeile `const VERSION = 'gymtracker-web-4'` erhöhen (z. B. auf `-5`). Die App holt die neue Version beim nächsten Start mit Internet.
 
 ## Lokal am Mac ansehen
 

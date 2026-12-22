@@ -39,7 +39,10 @@ VIEWS.workout = pg => {
 
   const toggleExpanded = id => { s.expanded = s.expanded.includes(id) ? s.expanded.filter(x => x !== id) : [...s.expanded, id]; render(); };
   // Eine offene Übung vorziehen: Sie wird zur aktuellen, abgehakte Sätze der bisherigen bleiben erhalten.
-  const focus = entry => { w.focusId = entry.id; ui.scrollTo = entry.id; store.changed(); };
+  const focus = entry => { w.focusId = entry.id; delete w.collapsedId; ui.scrollTo = entry.id; store.changed(); };
+
+  // Die aktuelle Übung ein- oder ausklappen. Die nächste Übung ist wieder ausgeklappt.
+  const toggleCurrent = entry => { if (w.collapsedId === entry.id) delete w.collapsedId; else w.collapsedId = entry.id; store.changed(); };
 
   const toggleSet = (set, entry) => {
     const wasComplete = isComplete(entry);
@@ -63,7 +66,7 @@ VIEWS.workout = pg => {
   };
 
   const actions = {
-    toggleExpanded, toggleSet, focus,
+    toggleExpanded, toggleSet, toggleCurrent, focus,
     startHang: (set, entry) => openModal('hang', { wid: w.id, eid: entry.id, sid: set.id, onDone: () => { if (!set.isDone) toggleSet(set, entry); } }, {}, { full: true }),
     entryMenu: entry => actionSheet(store.exercise(entry.exerciseId)?.name || 'Übung', [
       { label: 'Später machen (ans Ende)', fn: () => {
@@ -183,19 +186,26 @@ function entryRow(entry, w, live, s, A) {
 // ---------- Offene Übung (antippen zieht sie vor) ----------
 function openRow(entry, number, A) {
   const ex = store.exercise(entry.exerciseId);
+  return `<button class="orow" data-key="o-${entry.id}" data-a="${act(() => A.focus(entry))}" aria-label="${esc(ex?.name || 'Übung')} jetzt machen"><span class="onum num">${number}</span>
+    <span class="col"><b>${esc(ex?.name || 'Gelöschte Übung')}</b><span class="cap">${esc(openText(entry, ex))}</span></span>${entry.progressionNote ? `<span class="inc" role="img" aria-label="Steigerung fällig">${icon('arrowup')}</span>` : ''}</button>`;
+}
+
+/** Was bei einer Übung noch ansteht, in einer Zeile */
+function openText(entry, ex) {
   const sets = sortedSets(entry), done = doneSets(entry).length, next = sets.find(x => !x.isDone);
   const uni = ex?.kind === 'unilateral', n = uni ? sets.length / 2 : sets.length;
-  const sub = done ? `${done} von ${sets.length} Sätzen erledigt`
+  return done ? `${done} von ${sets.length} Sätzen erledigt`
     : !next ? '' : `${fmtNum(n)} ${n === 1 ? 'Satz' : 'Sätze'}${uni ? ' pro Seite' : ''} · ${ex?.kind === 'time' ? formatDuration(next.duration) : `${formatKg(next.weight)} × ${next.reps}`}`;
-  return `<button class="orow" data-key="o-${entry.id}" data-a="${act(() => A.focus(entry))}" aria-label="${esc(ex?.name || 'Übung')} jetzt machen"><span class="onum num">${number}</span>
-    <span class="col"><b>${esc(ex?.name || 'Gelöschte Übung')}</b><span class="cap">${esc(sub)}</span></span>${entry.progressionNote ? `<span class="inc" role="img" aria-label="Steigerung fällig">${icon('arrowup')}</span>` : ''}</button>`;
 }
 
 // ---------- Aktuelle Übung ----------
 function entryCard(entry, w, live, A) {
   const ex = store.exercise(entry.exerciseId);
-  let html = `<div class="chead"><div class="col"><div class="line"><h2 class="grow">${esc(ex?.name || 'Gelöschte Übung')}</h2>
+  const collapsed = w.collapsedId === entry.id;
+  const wrap = inner => `<section class="sec entry" data-key="e-${entry.id}" data-entry="${entry.id}"><div class="card current">${inner}</div></section>`;
+  let html = `<div class="chead"><div class="col"><div class="line"><h2 class="grow"><button class="cfold" aria-expanded="${!collapsed}" data-a="${act(() => A.toggleCurrent(entry))}"><span>${esc(ex?.name || 'Gelöschte Übung')}</span>${icon('down', 'chev2' + (collapsed ? '' : ' flip'))}</button></h2>
     <button class="iconbtn" data-a="${act(() => A.entryMenu(entry))}" aria-label="Optionen">${icon('ellipsis')}</button></div>`;
+  if (collapsed) return wrap(html + `<span class="cap">${esc(openText(entry, ex))}</span></div></div>`);
   if (ex) {
     const prev = store.previousEntry(entry, w);
     html += `<span class="cap">${esc(targetText(ex))}</span>`;
@@ -209,7 +219,7 @@ function entryCard(entry, w, live, A) {
     if (variants.length > 1) html += `<div class="cvar">${seg(variants.map(v => ({ value: v.id, label: variantLabel(v) })), ex.id,
       id => { if (id !== ex.id) store.swapExercise(entry, w, store.exercise(id)); })}</div>`;
   }
-  return `<section class="sec entry" data-key="e-${entry.id}" data-entry="${entry.id}"><div class="card current">${html}${setRows(entry, w, live, A)}</div></section>`;
+  return wrap(html + setRows(entry, w, live, A));
 }
 
 function setRows(entry, w, live, A) {
@@ -252,7 +262,7 @@ function activeSet(set, entry, kind, unit, increment, number, total, prev, A) {
 }
 
 function adjCol(label, value, unit, mode, onChange, minus, plus) {
-  return `<div class="adjcol"><label class="adjv"><input class="adjin num" type="text" inputmode="${mode}" value="${value}" style="width:${Math.max(1.1, [...value].reduce((a, c) => a + (c === ',' ? .25 : .47), .12)).toFixed(2)}em" data-ch="${act(onChange)}" aria-label="${label}"><span class="muted">${esc(unit)}</span></label>
+  return `<div class="adjcol"><label class="adjv"><input class="adjin num ${value.length > 4 ? 'long' : ''}" type="text" inputmode="${mode}" value="${value}" style="width:${Math.max(1.1, [...value].reduce((a, c) => a + (c === ',' ? .25 : .47), .12)).toFixed(2)}em" data-ch="${act(onChange)}" aria-label="${label}"><span class="muted adju">${esc(unit).replace('/', '<br>/ ')}</span></label>
     <div class="adj">${adjBtn('minus', minus, label)}${adjBtn('plus', plus, label)}</div></div>`;
 }
 
