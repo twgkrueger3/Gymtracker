@@ -52,7 +52,7 @@ Die Daten liegen im Speicher der Web-App auf dem iPhone. Löschst du das Icon vo
 
 ## 4. Updates
 
-Wenn sich der App-Code ändert, die geänderten Dateien hochladen und in `sw.js` die Zeile `const VERSION = 'gymtracker-web-4'` erhöhen (z. B. auf `-5`). Die App holt die neue Version beim nächsten Start mit Internet.
+Wenn sich der App-Code ändert, die geänderten Dateien hochladen und in `sw.js` die Zeile `const VERSION = 'gymtracker-web-5'` erhöhen (z. B. auf `-6`). Die App holt die neue Version beim nächsten Start mit Internet.
 
 ## Lokal am Mac ansehen
 
