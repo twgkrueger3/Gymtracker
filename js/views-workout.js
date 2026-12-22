@@ -2,10 +2,11 @@
 // (entspricht WorkoutViews.swift, RestTimer.swift und Teilen von ExerciseViews.swift)
 import {
   store, sortedEntries, sortedSets, doneSets, isComplete, setsSummary, workoutTitle, setCount, plannedSetCount,
-  totalVolume, workoutDuration, formatKg, formatDuration, fmtNum, parseNum, round2, planColor, targetText,
-  weightUnit, variantLabel, MUSCLE_GROUPS, KINDS, newExercise, fmtDate, volumeText, AUTO_FINISH_MS
+  totalVolume, workoutDuration, formatKg, formatDuration, fmtNum, parseNum, round2, targetText,
+  weightUnit, variantLabel, MUSCLE_GROUPS, KINDS, newExercise, fmtDate, volumeText, AUTO_FINISH_MS, relativeDay
 } from './store.js';
-import { ui, VIEWS, act, render, pop, push, openModal, closeModal, actionSheet, toast, esc, icon, navBtn, section, row, seg, empty } from './ui.js';
+import { ui, VIEWS, act, render, pop, push, openModal, closeModal, actionSheet, toast, esc, icon, navBtn, section, row, seg, empty, big, stats } from './ui.js';
+import { muscleSection, workoutLoads } from './muscles.js';
 import { needTick, requestWakeLock, releaseWakeLock, unlockAudio } from './device.js';
 
 // ---------- Öffnen ----------
@@ -26,52 +27,49 @@ export function startWorkout(plan) {
   openWorkout(store.startWorkout(plan));
 }
 
-const tintOf = w => w.planColor ? planColor(w.planColor) : 'var(--accent)';
-
 // ---------- Training ----------
 VIEWS.workout = pg => {
   const w = store.workout(pg.p.id);
   if (!w) return { title: 'Training', left: navBtn('Schließen', act(closeModal)), body: empty('Dieses Training gibt es nicht mehr.') };
   const live = !w.isFinished;
   const s = pg.s;
-  const entries = sortedEntries(w);
-  const current = live ? entries.find(e => !isComplete(e)) : null;
-  if (!s.init) { s.init = true; s.expanded = live && current ? [current.id] : []; }
-  const tint = tintOf(w);
+  const t = live ? store.trainingOrder(w) : null;
+  const entries = live ? t.all : sortedEntries(w);
+  if (!s.init) { s.init = true; s.expanded = []; }
 
   const toggleExpanded = id => { s.expanded = s.expanded.includes(id) ? s.expanded.filter(x => x !== id) : [...s.expanded, id]; render(); };
-  const focusNext = (excludeId) => {
-    const next = sortedEntries(w).find(e => !isComplete(e) && e.id !== excludeId) || null;
-    if (next && !s.expanded.includes(next.id)) s.expanded.push(next.id);
-    if (next) ui.scrollTo = next.id;
-  };
+  // Eine offene Übung vorziehen: Sie wird zur aktuellen, abgehakte Sätze der bisherigen bleiben erhalten.
+  const focus = entry => { w.focusId = entry.id; ui.scrollTo = entry.id; store.changed(); };
 
   const toggleSet = (set, entry) => {
     const wasComplete = isComplete(entry);
     set.isDone = !set.isDone;
     set.completedAt = set.isDone ? Date.now() : null;
     if (set.isDone && live) {
+      if (!isComplete(entry)) w.focusId = entry.id;
       const ex = store.exercise(entry.exerciseId);
       if (ex && !(ex.kind === 'unilateral' && set.side === 'L')) {
         const next = nextSetDescription(w);
         if (next) { unlockAudio(); store.startRest(ex.restSeconds, next); }
       }
       if (!wasComplete && isComplete(entry)) {
+        if (!entry.doneAt) entry.doneAt = Date.now();
+        delete w.focusId;
         s.expanded = s.expanded.filter(x => x !== entry.id);
-        focusNext(entry.id);
-      }
-    }
+        ui.scrollTo = store.trainingOrder(w).current?.id || null;
+      } else w.focusId = entry.id;
+    } else if (live && wasComplete) w.focusId = entry.id;
     store.changed();
   };
 
   const actions = {
-    toggleExpanded, toggleSet,
+    toggleExpanded, toggleSet, focus,
     startHang: (set, entry) => openModal('hang', { wid: w.id, eid: entry.id, sid: set.id, onDone: () => { if (!set.isDone) toggleSet(set, entry); } }, {}, { full: true }),
     entryMenu: entry => actionSheet(store.exercise(entry.exerciseId)?.name || 'Übung', [
       { label: 'Später machen (ans Ende)', fn: () => {
         entry.order = Math.max(...w.entries.map(e => e.order)) + 1;
-        s.expanded = s.expanded.filter(x => x !== entry.id);
-        focusNext(entry.id);
+        delete w.focusId;
+        ui.scrollTo = store.trainingOrder(w).current?.id || null;
         store.changed();
       } },
       { label: 'Übung tauschen', fn: () => openModal('picker', { onSelect: ex => store.swapExercise(entry, w, ex) }) },
@@ -86,36 +84,41 @@ VIEWS.workout = pg => {
   let body = '';
   if (live) {
     needTick(1000);
-    body += section({ body: progressHeader(w, entries, tint) });
+    if (Date.now() - w.date > AUTO_FINISH_MS - 3600000) body += `<p class="sec cap center">Wird um ${fmtDate(w.date + AUTO_FINISH_MS, { hour: '2-digit', minute: '2-digit' })} Uhr automatisch beendet.</p>`;
   } else {
+    body += `<section class="sec"><h1 class="title sm">${esc(workoutTitle(w))}</h1></section><section class="sec">${stats([[formatDuration(workoutDuration(w)), 'Dauer'], [setCount(w), 'Sätze'], [volumeText(totalVolume(w)), 'Volumen']])}</section>`;
     body += section({ body:
       row(`<span class="grow">Datum</span><input class="date" type="datetime-local" value="${toLocalInput(w.date)}" data-ch="${act(v => { const t = new Date(v).getTime(); if (Number.isFinite(t)) { const d = t - w.date; w.date = t; if (w.endedAt) w.endedAt += d; store.changed(); } })}">`) +
       row(`<textarea class="field" rows="1" placeholder="Notiz" data-ch="${act(v => { w.note = v; store.changed(); })}">${esc(w.note)}</textarea>`)
     });
   }
 
-  entries.forEach((entry, i) => { body += entrySection(entry, w, i + 1, tint, s.expanded.includes(entry.id), entry === current, live, actions); });
+  if (live) {
+    if (t.done.length) body += `<section class="sec donelist" aria-label="Erledigte Übungen">${t.done.map(e => entryRow(e, w, true, s, actions)).join('')}</section>`;
+    if (t.current) body += entryCard(t.current, w, true, actions);
+    if (t.open.length) body += `<section class="sec openlist" aria-label="Offene Übungen">${t.open.map((e, i) => openRow(e, t.done.length + 2 + i, actions)).join('')}</section>`;
+  } else {
+    body += `<section class="sec"><h3 class="sec-h">Übungen</h3><div class="ruled-top">${entries.map(e => entryRow(e, w, false, s, actions)).join('')}</div></section>`;
+    body += muscleSection(workoutLoads(w), 'w-' + w.id, 'Trainierte Muskeln');
+  }
 
-  body += section({ body: row(`${icon('plus')}<span>Übung hinzufügen</span>`, { cls: 'link', a: act(() => openModal('picker', { onSelect: ex => {
+  body += `<section class="sec stack"><button class="plain wide" data-a="${act(() => openModal('picker', { onSelect: ex => {
     const order = w.entries.length ? Math.max(...w.entries.map(e => e.order)) + 1 : 0;
     const entry = store.addEntry(ex, w, order, ex.kind === 'unilateral' ? 2 : 3, null);
-    s.expanded.push(entry.id);
-    ui.scrollTo = entry.id;
+    if (!live) s.expanded.push(entry.id);
     store.changed();
-  } })) }) });
-
-  if (live) body += `<div class="pad-x sec"><button class="primary big wide tinted" data-a="${act(() => confirmFinish(w))}">${icon('flag')}Training beenden</button></div>`;
+  } }))}">${icon('plus')}Übung hinzufügen</button>${live ? `<button class="${t.current ? 'outline' : 'primary big'} wide" data-a="${act(() => confirmFinish(w))}">Training beenden</button>` : ''}</section>`;
 
   const rest = store.state.rest;
   return {
-    title: workoutTitle(w),
+    title: live ? workoutTitle(w) : '',
+    titleHtml: live ? `${esc(workoutTitle(w))} <span class="clock num">${formatDuration((Date.now() - w.date) / 1000)}</span>` : '',
+    top: live ? progress(w, entries) : '',
     left: live ? navBtn(icon('down'), act(closeModal), { label: 'Minimieren' }) : null,
     right: live ? navBtn(icon('ellipsis'), act(() => actionSheet(null, [
-      { label: 'Alle Übungen einklappen', fn: () => { s.expanded = []; } },
       { label: 'Training beenden', fn: () => confirmFinish(w) },
       { label: 'Training verwerfen', destructive: true, fn: () => confirmDiscard(w) }
     ])), { label: 'Menü' }) : '',
-    style: `--tint:${tint}`,
     body,
     bottom: live && rest ? restBar(rest) : ''
   };
@@ -147,7 +150,7 @@ function confirmDiscard(w) {
 
 /** Beschreibung des nächsten offenen Satzes für den Pausen-Timer. */
 function nextSetDescription(w) {
-  for (const entry of sortedEntries(w)) {
+  for (const entry of store.trainingOrder(w).all) {
     const set = sortedSets(entry).find(x => !x.isDone);
     if (!set) continue;
     const ex = store.exercise(entry.exerciseId);
@@ -158,78 +161,70 @@ function nextSetDescription(w) {
   return null;
 }
 
-// ---------- Fortschritt oben ----------
-function progressHeader(w, entries, tint) {
-  const done = setCount(w), total = plannedSetCount(w);
-  const fin = entries.filter(isComplete).length;
-  return `<div class="pad"><div class="line base"><span class="clock num">${formatDuration((Date.now() - w.date) / 1000)}</span><span class="grow"></span>
-    <div class="right"><div class="small bold">${fin} / ${entries.length} Übungen</div><div class="cap">${done} / ${total} Sätze</div></div></div>
-    <div class="prog"><div style="width:${total ? (done / total * 100).toFixed(1) : 0}%;background:${tint}"></div></div>
-    ${Date.now() - w.date > AUTO_FINISH_MS - 3600000 ? `<div class="cap">Wird um ${fmtDate(w.date + AUTO_FINISH_MS, { hour: '2-digit', minute: '2-digit' })} Uhr automatisch beendet.</div>` : ''}</div>`;
+// ---------- Fortschritt oben: ein Abschnitt pro Übung ----------
+function progress(w, entries) {
+  return `<div class="segs" role="img" aria-label="${setCount(w)} von ${plannedSetCount(w)} Sätzen erledigt">${entries.map(e =>
+    `<i><b style="width:${e.sets.length ? (doneSets(e).length / e.sets.length * 100).toFixed(1) : 0}%"></b></i>`).join('')}</div>`;
 }
 
-// ---------- Eine Übung ----------
-function entrySection(entry, w, number, tint, expanded, isCurrent, live, A) {
+const checkIcon = done => done ? `<span class="ckc on">${icon('check')}</span>` : '<span class="ckc"></span>';
+
+// ---------- Erledigte Übung (kompakt, antippen zum Korrigieren) ----------
+function entryRow(entry, w, live, s, A) {
   const ex = store.exercise(entry.exerciseId);
-  const kind = ex?.kind || 'weight';
-  const sets = sortedSets(entry);
-  const done = sets.filter(x => x.isDone).length;
-  const complete = isComplete(entry);
-  const recordId = store.recordSetId(entry, w);
+  const expanded = s.expanded.includes(entry.id);
+  const record = store.recordSetId(entry, w);
+  return `<div class="erow" data-key="r-${entry.id}" data-entry="${entry.id}"><div class="ehead" role="button" tabindex="0" aria-expanded="${expanded}" data-a="${act(() => A.toggleExpanded(entry.id))}">
+    ${live ? checkIcon(true) : ''}<div class="col"><b>${esc(ex?.name || 'Gelöschte Übung')}</b><span class="cap num">${esc(setsSummary(entry))}</span></div>
+    ${record ? `<span class="rec" role="img" aria-label="Bestleistung">${icon('trophy')}</span>` : ''}${icon('down', 'chev2' + (expanded ? ' flip' : ''))}</div>
+    ${expanded ? `<div class="ebody">${setRows(entry, w, live, A)}</div>` : ''}</div>`;
+}
 
-  // Kopfzeile
-  const badgeHtml = complete
-    ? `<span class="sbadge done">${icon('check')}</span>`
-    : `<span class="sbadge ${isCurrent ? 'cur' : ''}">${number}</span>`;
-  let subtitle;
-  if (complete || !live) subtitle = setsSummary(entry);
-  else {
-    const next = sets.find(x => !x.isDone);
-    subtitle = !next ? '' : kind === 'time'
-      ? `${done}/${sets.length} Sätze · ${formatDuration(next.duration)}`
-      : `${done}/${sets.length} Sätze · ${formatKg(next.weight)} × ${next.reps}`;
-  }
-  const dueHint = live && !complete && !expanded && entry.progressionNote
-    ? `<div class="cap green bold line">${icon('arrowup', 'sm')}Steigerung fällig</div>` : '';
-  let html = `<div class="row ehead">
-    <div class="line grow tap" data-a="${act(() => A.toggleExpanded(entry.id))}">${badgeHtml}
-      <div class="col"><div class="line"><span class="ename ${complete && live ? 'muted' : ''}">${esc(ex?.name || 'Gelöschte Übung')}</span>${recordId ? '<span>🏆</span>' : ''}</div>
-      <div class="sub ell">${esc(subtitle)}</div>${dueHint}</div>
-      ${icon('down', 'chev2' + (expanded ? ' flip' : ''))}</div>
-    ${live ? `<button class="iconbtn" data-a="${act(() => A.entryMenu(entry))}" aria-label="Optionen">${icon('ellipsis')}</button>` : ''}
-  </div>`;
+// ---------- Offene Übung (antippen zieht sie vor) ----------
+function openRow(entry, number, A) {
+  const ex = store.exercise(entry.exerciseId);
+  const sets = sortedSets(entry), done = doneSets(entry).length, next = sets.find(x => !x.isDone);
+  const uni = ex?.kind === 'unilateral', n = uni ? sets.length / 2 : sets.length;
+  const sub = done ? `${done} von ${sets.length} Sätzen erledigt`
+    : !next ? '' : `${fmtNum(n)} ${n === 1 ? 'Satz' : 'Sätze'}${uni ? ' pro Seite' : ''} · ${ex?.kind === 'time' ? formatDuration(next.duration) : `${formatKg(next.weight)} × ${next.reps}`}`;
+  return `<button class="orow" data-key="o-${entry.id}" data-a="${act(() => A.focus(entry))}" aria-label="${esc(ex?.name || 'Übung')} jetzt machen"><span class="onum num">${number}</span>
+    <span class="col"><b>${esc(ex?.name || 'Gelöschte Übung')}</b><span class="cap">${esc(sub)}</span></span>${entry.progressionNote ? `<span class="inc" role="img" aria-label="Steigerung fällig">${icon('arrowup')}</span>` : ''}</button>`;
+}
 
-  if (expanded) {
-    // Varianten
-    if (ex && ex.variantGroup) {
-      const variants = store.exercises.filter(v => v.variantGroup === ex.variantGroup).sort((a, b) => a.createdAt - b.createdAt);
-      if (variants.length > 1) html += `<div class="row">${seg(variants.map(v => ({ value: v.id, label: variantLabel(v) })), ex.id,
-        id => { if (id !== ex.id) store.swapExercise(entry, w, store.exercise(id)); })}</div>`;
-    }
-    // Infos
-    if (ex) {
-      const prev = store.previousEntry(entry, w);
-      html += `<div class="row info"><div class="col">
-        <div class="line">${icon('target')}<span>${esc(targetText(ex))}</span></div>
-        ${ex.setupNote ? `<div class="line">${icon('sliders')}<span>${esc(ex.setupNote)}</span></div>` : ''}
-        ${prev ? `<div class="line top">${icon('history')}<span>Letztes Mal (${fmtDate(prev.workout.date, { day: 'numeric', month: 'short' })}): ${esc(setsSummary(prev.entry))}</span></div>` : ''}
-        ${live && entry.progressionNote ? `<div class="line green bold">${icon('arrowup')}<span>${esc(entry.progressionNote)}</span></div>` : ''}
-      </div></div>`;
-    }
-    const prevSets = (() => { const p = store.previousEntry(entry, w); return p ? doneSets(p.entry) : []; })();
-    const active = live ? sets.find(x => !x.isDone) : null;
-    const unit = weightUnit(ex);
-    sets.forEach((set, i) => {
-      const pos = sets.slice(0, i).filter(x => x.side === set.side).length;
-      const label = set.side ? `${pos + 1} ${set.side}` : `${i + 1}`;
-      const sameSide = prevSets.filter(x => x.side === set.side);
-      const prev = pos < sameSide.length ? sameSide[pos] : null;
-      if (set === active) html += activeSet(set, entry, kind, unit, ex?.increment ?? 2.5, pos + 1, sets.filter(x => x.side === set.side).length, prev, A);
-      else html += setRow(set, entry, kind, unit, label, set.id === recordId, A);
-    });
-    html += row(`${icon('plus')}<span>${kind === 'unilateral' ? 'Satz hinzufügen (L + R)' : 'Satz hinzufügen'}</span>`, { cls: 'link small', a: act(() => store.addSet(entry)) });
+// ---------- Aktuelle Übung ----------
+function entryCard(entry, w, live, A) {
+  const ex = store.exercise(entry.exerciseId);
+  let html = `<div class="chead"><div class="col"><div class="line"><h2 class="grow">${esc(ex?.name || 'Gelöschte Übung')}</h2>
+    <button class="iconbtn" data-a="${act(() => A.entryMenu(entry))}" aria-label="Optionen">${icon('ellipsis')}</button></div>`;
+  if (ex) {
+    const prev = store.previousEntry(entry, w);
+    html += `<span class="cap">${esc(targetText(ex))}</span>`;
+    if (prev) html += `<span class="cap">Zuletzt (${esc(relativeDay(prev.workout.date))}) ${esc(setsSummary(prev.entry))}</span>`;
+    if (ex.setupNote) html += `<span class="cap">Gerät: ${esc(ex.setupNote)}</span>`;
+    if (entry.progressionNote) html += `<span class="inc">${icon('arrowup')}${formatKg(ex.increment)} mehr als zuletzt</span>`;
   }
-  return `<section class="sec entry" data-key="e-${entry.id}" data-entry="${entry.id}"><div class="card ${isCurrent && live ? 'current' : ''}">${html}</div></section>`;
+  html += '</div></div>';
+  if (ex && ex.variantGroup) {
+    const variants = store.exercises.filter(v => v.variantGroup === ex.variantGroup).sort((a, b) => a.createdAt - b.createdAt);
+    if (variants.length > 1) html += `<div class="cvar">${seg(variants.map(v => ({ value: v.id, label: variantLabel(v) })), ex.id,
+      id => { if (id !== ex.id) store.swapExercise(entry, w, store.exercise(id)); })}</div>`;
+  }
+  return `<section class="sec entry" data-key="e-${entry.id}" data-entry="${entry.id}"><div class="card current">${html}${setRows(entry, w, live, A)}</div></section>`;
+}
+
+function setRows(entry, w, live, A) {
+  const ex = store.exercise(entry.exerciseId), kind = ex?.kind || 'weight', unit = weightUnit(ex);
+  const sets = sortedSets(entry), recordId = store.recordSetId(entry, w);
+  const active = live ? sets.find(x => !x.isDone) : null;
+  const p = live ? store.previousEntry(entry, w) : null, prevSets = p ? doneSets(p.entry) : [];
+  let html = '';
+  sets.forEach((set, i) => {
+    const pos = sets.slice(0, i).filter(x => x.side === set.side).length;
+    const sameSide = prevSets.filter(x => x.side === set.side);
+    if (set === active) html += activeSet(set, entry, kind, unit, ex?.increment ?? 2.5, pos + 1, sets.filter(x => x.side === set.side).length, sameSide[pos] || null, A);
+    else html += setRow(set, entry, kind, unit, `Satz ${pos + 1}${set.side ? ' ' + set.side : ''}`, set.id === recordId, A);
+  });
+  return html + `<button class="addset" data-a="${act(() => { if (live) w.focusId = entry.id; store.addSet(entry); })}">${icon('plus')}${kind === 'unilateral' ? 'Satz hinzufügen (L + R)' : 'Satz hinzufügen'}</button>`;
 }
 
 // ---------- Aktueller Satz (groß, mit +/−) ----------
@@ -239,30 +234,30 @@ function activeSet(set, entry, kind, unit, increment, number, total, prev, A) {
   const ch = fn => { fn(); store.changed(); };
   let mid;
   if (kind === 'time') {
-    mid = `<div class="adj">${adjBtn('minus', () => ch(() => { set.duration = Math.max(0, set.duration - 5); }))}
-      <span class="bignum num grow center">${formatDuration(set.duration)}</span>
-      ${adjBtn('plus', () => ch(() => { set.duration += 5; }))}</div>
-      <button class="secondary wide" data-a="${act(() => A.startHang(set, entry))}">${icon('stopwatch')}Stoppuhr starten</button>`;
+    mid = `<div class="adjcol"><span class="adjin num center">${formatDuration(set.duration)}</span><div class="adj">${adjBtn('minus', () => ch(() => { set.duration = Math.max(0, set.duration - 5); }), 'Zeit')}${adjBtn('plus', () => ch(() => { set.duration += 5; }), 'Zeit')}</div></div>
+      <button class="outline wide" data-a="${act(() => A.startHang(set, entry))}">${icon('stopwatch')}Stoppuhr starten</button>`;
   } else {
     mid = `<div class="adjrow">
-      <div class="adjcol"><div class="adj">${adjBtn('minus', () => ch(() => { set.weight = Math.max(0, round2(set.weight - increment)); }))}
-        <input class="adjin num" type="text" inputmode="decimal" value="${fmtNum(set.weight)}" data-ch="${act(v => { const n = parseNum(v); if (n != null && n >= 0) set.weight = round2(n); store.changed(); })}" aria-label="Gewicht">
-        ${adjBtn('plus', () => ch(() => { set.weight = round2(set.weight + increment); }))}</div><span class="cap">${esc(unit)}</span></div>
-      <span class="muted times">×</span>
-      <div class="adjcol"><div class="adj">${adjBtn('minus', () => ch(() => { set.reps = Math.max(0, set.reps - 1); }))}
-        <input class="adjin num reps" type="text" inputmode="numeric" value="${set.reps}" data-ch="${act(v => { const n = parseNum(v); if (n != null && n >= 0) set.reps = Math.round(n); store.changed(); })}" aria-label="Wiederholungen">
-        ${adjBtn('plus', () => ch(() => { set.reps += 1; }))}</div><span class="cap">Wdh.</span></div>
+      ${adjCol('Gewicht', fmtNum(set.weight), unit, 'decimal', v => { const n = parseNum(v); if (n != null && n >= 0) set.weight = round2(n); store.changed(); },
+        () => ch(() => { set.weight = Math.max(0, round2(set.weight - increment)); }), () => ch(() => { set.weight = round2(set.weight + increment); }))}
+      ${adjCol('Wiederholungen', String(set.reps), 'Wdh.', 'numeric', v => { const n = parseNum(v); if (n != null && n >= 0) set.reps = Math.round(n); store.changed(); },
+        () => ch(() => { set.reps = Math.max(0, set.reps - 1); }), () => ch(() => { set.reps += 1; }))}
     </div>`;
   }
-  return `<div class="row activeset" data-key="as-${set.id}"><div class="col gap">
-    <div class="line"><span class="small bold grow">Satz ${number} von ${total}${side}</span><span class="cap">${esc(prevText)}</span></div>
+  return `<div class="activeset" data-key="as-${set.id}">
+    <div class="line"><b class="grow">Satz ${number} von ${total}${side}</b><span class="cap">${esc(prevText)}</span></div>
     ${mid}
     <button class="primary big wide done-btn" data-a="${act(() => A.toggleSet(set, entry))}">${icon('check')}Satz erledigt</button>
-  </div></div>`;
+  </div>`;
 }
 
-function adjBtn(name, fn) {
-  return `<button class="adjbtn" data-a="${act(fn)}" aria-label="${name === 'plus' ? 'mehr' : 'weniger'}">${icon(name)}</button>`;
+function adjCol(label, value, unit, mode, onChange, minus, plus) {
+  return `<div class="adjcol"><label class="adjv"><input class="adjin num" type="text" inputmode="${mode}" value="${value}" style="width:${Math.max(1.1, [...value].reduce((a, c) => a + (c === ',' ? .25 : .47), .12)).toFixed(2)}em" data-ch="${act(onChange)}" aria-label="${label}"><span class="muted">${esc(unit)}</span></label>
+    <div class="adj">${adjBtn('minus', minus, label)}${adjBtn('plus', plus, label)}</div></div>`;
+}
+
+function adjBtn(name, fn, label) {
+  return `<button class="adjbtn" data-a="${act(fn)}" aria-label="${label} ${name === 'plus' ? 'erhöhen' : 'verringern'}">${icon(name)}</button>`;
 }
 
 // ---------- Kompakter Satz ----------
@@ -280,12 +275,10 @@ function setRow(set, entry, kind, unit, label, isRecord, A) {
       <span class="grow"></span>`;
   }
   return `<div class="row setrow ${set.isDone ? 'isdone' : ''}" data-key="s-${set.id}">
-    <button class="ckbtn" data-a="${act(() => A.toggleSet(set, entry))}" aria-label="${set.isDone ? 'Satz offen' : 'Satz erledigt'}">${set.isDone
-      ? `<svg class="ic ck" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.5" fill="var(--green)" stroke="none"/><path d="m7.5 12.5 3 3 6-6.5" stroke="#fff" stroke-width="2.4" fill="none"/></svg>`
-      : `<svg class="ic ck off" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>`}</button>
+    <button class="ckbtn" data-a="${act(() => A.toggleSet(set, entry))}" aria-label="${set.isDone ? 'Satz wieder öffnen' : 'Satz erledigt'}">${checkIcon(set.isDone)}</button>
     <span class="setlabel num">${esc(label)}</span>
     ${mid}
-    ${isRecord ? '<span>🏆</span>' : ''}
+    ${isRecord ? `<span class="rec" role="img" aria-label="Bestleistung">${icon('trophy')}</span>` : ''}
     <button class="iconbtn del" data-a="${del}" aria-label="Satz löschen">${icon('x')}</button>
   </div>`;
 }
@@ -296,15 +289,14 @@ function restBar(rest) {
   const remaining = Math.max(0, (rest.endDate - Date.now()) / 1000);
   const finished = remaining <= 0;
   const progress = rest.total > 0 ? Math.min(Math.max((rest.total - remaining) / rest.total, 0), 1) : 1;
-  return `<div class="restbar ${finished ? 'fin' : ''}">
+  return `<div class="restbar"><div class="prog"><div style="width:${(progress * 100).toFixed(1)}%"></div></div>
     <div class="line">
-      <div class="col"><span class="cap1">${finished ? "Los geht's" : 'Als Nächstes'}: ${esc(rest.label)}</span>
+      <div class="col"><span class="cap1">${finished ? 'Los geht’s:' : 'Pause, danach'} ${esc(rest.label)}</span>
       <span class="resttime num">${formatDuration(Math.ceil(remaining))}</span></div>
       ${finished ? '' : `<button class="pill" data-a="${act(() => store.addRest(-15))}">−15</button><button class="pill" data-a="${act(() => store.addRest(15))}">+15</button>`}
       <button class="pill strong" data-a="${act(() => store.stopRest())}">${finished ? 'OK' : 'Weiter'}</button>
     </div>
-    <div class="prog"><div style="width:${(progress * 100).toFixed(1)}%;background:${finished ? 'var(--green)' : 'var(--accent)'}"></div></div>
-  </div>`;
+      </div>`;
 }
 
 // ---------- Stoppuhr für Zeitübungen (Dead Hang) ----------
@@ -325,8 +317,8 @@ VIEWS.hang = pg => {
   const body = `<div class="hang">
     ${counting
       ? `<div class="hangnum">${Math.ceil((pg.s.start - now) / 1000)}</div><div class="sub">Bereit machen …</div>`
-      : `<div class="hangnum num ${reached ? 'green' : ''}">${formatDuration(elapsed)}</div><div class="sub">Ziel ${formatDuration(target)}</div>
-         <div class="prog hp"><div style="width:${(Math.min(elapsed / Math.max(target, 1), 1) * 100).toFixed(1)}%;background:${reached ? 'var(--green)' : 'var(--accent)'}"></div></div>`}
+      : `<div class="hangnum num ">${formatDuration(elapsed)}</div><div class="sub">${reached ? 'Ziel erreicht' : 'Ziel ' + formatDuration(target)}</div>
+         <div class="prog hp"><div style="width:${(Math.min(elapsed / Math.max(target, 1), 1) * 100).toFixed(1)}%;background:var(--accent-fill)"></div></div>`}
   </div>`;
   return {
     title: ex?.name || 'Zeit',
@@ -346,21 +338,26 @@ VIEWS.summary = pg => {
   const w = store.workout(pg.p.id);
   if (!w) return { title: 'Zusammenfassung', right: navBtn('Fertig', act(closeModal), { bold: true }), body: '' };
   const records = store.records(w);
-  let body = `<div class="donebox"><div class="emoji">${records.length ? '🏆' : '💪'}</div><h2>Training abgeschlossen!</h2><p class="muted">${esc(workoutTitle(w))}</p></div>`;
-  body += `<section class="sec"><div class="tiles3">${statTile(formatDuration(workoutDuration(w)), 'Dauer')}${statTile(setCount(w), 'Sätze')}${statTile(volumeText(totalVolume(w)), 'Volumen')}</div></section>`;
-  if (records.length) body += section({ header: 'Neue Bestleistungen', body: records.map(r => row(`${icon('trophy')}<span>${esc(r)}</span>`, { cls: 'small rec' })).join('') });
-  body += section({ header: 'Übungen', body: sortedEntries(w).map(e => row(`<div class="col"><span class="small bold">${esc(store.exercise(e.exerciseId)?.name || '–')}</span><span class="cap">${esc(setsSummary(e))}</span></div>`)).join('') || row('<span class="muted">Keine Sätze</span>') });
-  return { title: 'Zusammenfassung', right: navBtn('Fertig', act(closeModal), { bold: true }), body };
+  let body = `<section class="sec sumhead"><h1 class="title sm">${esc(workoutTitle(w))} geschafft</h1><p class="cap">${fmtDate(w.date, { weekday: 'long', day: 'numeric', month: 'long' })}</p></section>`;
+  body += `<section class="sec">${stats([[formatDuration(workoutDuration(w)), 'Dauer'], [setCount(w), 'Sätze'], [volumeText(totalVolume(w)), 'Volumen']])}</section>`;
+  if (records.length) body += `<section class="sec"><div class="hero recbox"><b>${records.length === 1 ? 'Neue Bestleistung' : records.length + ' neue Bestleistungen'}</b><div class="recs">${records.map(r => {
+    const [, name, value, before] = /^(.*): (.*) \(vorher (.*)\)$/.exec(r) || [null, r, '', ''];
+    return `<div>${big(value)}<span class="cap">${esc(name)}<br>vorher ${esc(before)}</span></div>`;
+  }).join('')}</div></div></section>`;
+  body += muscleSection(workoutLoads(w), 'w-' + w.id, 'Trainierte Muskeln');
+  body += section({ header: 'Übungen', body: sortedEntries(w).map(e => row(`<div class="col"><b>${esc(store.exercise(e.exerciseId)?.name || 'Gelöschte Übung')}</b><span class="cap num">${esc(setsSummary(e))}</span></div>`)).join('') || row('<span class="muted">Keine Sätze</span>') });
+  return { title: '', body, bottom: `<div class="nextstep"><button class="primary big wide" data-a="${act(closeModal)}">Fertig</button></div>` };
 };
 
-export function statTile(value, label) {
-  return `<div class="tile center"><b class="num">${esc(value)}</b><span>${esc(label)}</span></div>`;
-}
-
 // ---------- Übung auswählen ----------
+/** Zuletzt bewegtes Höchstgewicht, sonst das Standardgewicht */
+function lastWeight(ex) {
+  const e = store.lastEntry(ex.id, Infinity, null);
+  return e ? Math.max(...doneSets(e.entry).map(s => s.weight)) : ex.defaultWeight;
+}
 export function exerciseLabel(ex) {
   const tag = ex.kind === 'unilateral' ? '<span class="cap bold">L/R</span>' : ex.kind === 'time' ? `<span class="muted">${icon('stopwatch', 'sm')}</span>` : '';
-  return `<span class="grow">${esc(ex.name)}</span>${tag}`;
+  return `<span class="grow">${esc(ex.name)}</span>${tag}${ex.kind === 'time' || !ex.defaultWeight ? '' : `<span class="muted num">${formatKg(lastWeight(ex))}</span>`}`;
 }
 
 export function groupedExercises(query, rowFn) {

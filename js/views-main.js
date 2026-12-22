@@ -2,48 +2,47 @@
 // (entspricht HomeView.swift, HistoryView.swift, PlanViews.swift, ExerciseViews.swift)
 import {
   store, sortedEntries, setsSummary, workoutTitle, setCount, plannedSetCount, totalVolume, workoutDuration,
-  formatKg, formatDuration, fmtNum, parseNum, round2, planColor, planColorTitle, PLAN_COLORS, MUSCLE_GROUPS, KINDS,
+  formatKg, formatDuration, fmtNum, parseNum, round2, PLAN_COLORS, MUSCLE_GROUPS, KINDS,
   INCREMENTS, weightUnit, doneSets, bestWeight, bestDuration, bestOneRepMax, fmtDate, relativeDay, startOfWeek,
-  sameDay, volumeText, uid, targetText
+  sameDay, volumeText, uid, kindTitle
 } from './store.js';
-import { ui, VIEWS, act, render, push, pop, openModal, closeModal, actionSheet, toast, esc, icon, navBtn, section, row, empty, switchRow, stepper, shareFile, seg } from './ui.js';
+import { ui, VIEWS, act, render, push, pop, openModal, closeModal, actionSheet, toast, esc, icon, navBtn, section, row, empty, switchRow, stepper, shareFile, seg, big, stats } from './ui.js';
+import { muscleSection, exerciseLoads, planLoads, renameExercise } from './muscles.js';
 import { needTick } from './device.js';
-import { startWorkout, openWorkout, statTile, exerciseLabel, groupedExercises, searchBar, selectRow } from './views-workout.js';
+import { startWorkout, openWorkout, exerciseLabel, groupedExercises, searchBar, selectRow } from './views-workout.js';
 
 // ========== Training ==========
 VIEWS.home = () => {
   const active = store.activeWorkout;
-  const next = store.nextPlan();
-  let body = '';
+  const next = active ? null : store.nextPlan();
+  const names = plan => [...plan.items].sort((a, b) => a.order - b.order).map(i => store.exercise(i.exerciseId)?.name).filter(Boolean).map(n => n.replace(/ \([^)]*\)$/, ''));
+  const last = plan => { const d = store.lastDone(plan); return d ? relativeDay(d) : 'noch nie trainiert'; };
+  let body = '<section class="sec stack">';
   if (active) {
     needTick(1000);
-    const c = active.planColor ? planColor(active.planColor) : 'var(--accent)';
-    body += `<section class="sec"><button class="activecard" style="--c:${c}" data-a="${act(() => openWorkout(active))}">
-      <div class="col"><span class="cap w">Laufendes Training</span><b class="h2">${esc(workoutTitle(active))}</b>
-      <span class="small w num">${formatDuration((Date.now() - active.date) / 1000)} · ${setCount(active)} von ${plannedSetCount(active)} Sätzen</span></div>
-      <span class="pillw">Fortsetzen</span></button></section>`;
+    body += `<div class="hero"><div class="hero-t tap" data-a="${act(() => openWorkout(active))}" role="button" tabindex="0">
+      <div class="hero-l"><span>Laufendes Training</span><span class="num">${setCount(active)} von ${plannedSetCount(active)} Sätzen</span></div>
+      <b class="hero-n">${esc(workoutTitle(active))}</b><span class="hero-c num">${formatDuration((Date.now() - active.date) / 1000)}</span></div>
+      <button class="primary big wide" data-a="${act(() => openWorkout(active))}">Fortsetzen</button></div>`;
+  } else if (next) {
+    const n = names(next), rest = n.length - 4;
+    body += `<div class="hero"><div class="hero-t tap" data-a="${act(() => push('planView', { id: next.id }))}" role="button" tabindex="0">
+      <div class="hero-l"><span>Als Nächstes</span><span>${store.lastDone(next) ? 'Zuletzt ' : ''}${last(next)}</span></div>
+      <b class="hero-n">${esc(next.name)}</b><span class="hero-x">${esc(n.slice(0, 4).join(', '))}${rest > 0 ? ` und ${rest} weitere` : ''}</span></div>
+      <button class="primary big wide" data-a="${act(() => startWorkout(next))}">${icon('play', 'fillic')}Training starten</button></div>`;
   }
-  body += `<section class="sec"><h2 class="ptitle">Deine Trainings</h2>`;
   for (const plan of store.plans) {
-    const c = planColor(plan.colorName);
-    const isNext = next && plan.id === next.id;
-    const last = store.finishedWorkouts.find(w => w.planName === plan.name);
-    const names = [...plan.items].sort((a, b) => a.order - b.order).map(i => store.exercise(i.exerciseId)?.name).filter(Boolean).join(' · ');
-    body += `<div class="plancard ${isNext ? 'next' : ''}" style="--c:${c}" role="button" tabindex="0" data-a="${act(() => push('planView', { id: plan.id }))}">
-      <i class="stripe"></i>
-      <div class="col">
-        <div class="line"><b class="h2">${esc(plan.name)}</b>${isNext ? '<span class="badge" style="--c:var(--pc)">Als Nächstes</span>' : ''}</div>
-        <span class="cap clamp2">${esc(names)}</span>
-        <span class="cap">${plan.items.length} Übungen · ${last ? 'Zuletzt ' + relativeDay(last.date) : 'Noch nie trainiert'}</span>
-      </div>
-      <button class="playc" data-a="${act(() => startWorkout(plan))}" aria-label="${esc(plan.name)} starten">${icon('play')}</button>
-    </div>`;
+    if (next && plan.id === next.id) continue;
+    body += `<div class="plancard" role="button" tabindex="0" data-a="${act(() => push('planView', { id: plan.id }))}">
+      <div class="col"><b class="h2">${esc(plan.name)}</b><span class="cap ell">${esc(names(plan).join(', '))}</span>
+        <span class="cap">${plan.items.length} Übungen · ${last(plan)}</span></div>
+      <button class="playc" data-a="${act(() => startWorkout(plan))}" aria-label="${esc(plan.name)} starten">${icon('play', 'fillic')}</button></div>`;
   }
-  body += `<button class="secondary big wide" data-a="${act(() => startWorkout(null))}">${icon('plus')}Freies Training</button></section>`;
-  body += section({ header: 'Körpergewicht', body: bodyWeightRow() });
+  body += `<button class="plain wide" data-a="${act(() => startWorkout(null))}">${icon('plus')}Freies Training</button>`;
+  body += `${bodyWeightCard()}</section>`;
   return {
     title: 'Training',
-    right: navBtn(icon('gear'), act(() => openModal('settings')), { label: 'Einstellungen' }),
+    right: navBtn(icon('tune'), act(() => openModal('settings')), { label: 'Einstellungen' }),
     body
   };
 };
@@ -52,45 +51,47 @@ VIEWS.home = () => {
 VIEWS.planView = pg => {
   const plan = store.plan(pg.p.id);
   if (!plan) return { title: 'Plan', body: empty('Diesen Plan gibt es nicht mehr.') };
-  const c = planColor(plan.colorName);
   const last = store.lastDone(plan);
-  const isNext = store.nextPlan()?.id === plan.id;
   const preview = store.planPreview(plan);
-  const totalSets = preview.reduce((a, p) => a + (p.ex?.kind === 'unilateral' ? 2 : 1) * p.item.sets, 0);
-  let body = `<section class="sec"><div class="planhead" style="--c:${c}"><i class="stripe"></i><div class="col">
-    <div class="line"><b class="h2">${esc(plan.name)}</b>${isNext ? `<span class="badge" style="--c:${c}">Als Nächstes</span>` : ''}</div>
-    <span class="cap">${preview.length} Übungen · ${totalSets} Sätze · ${last ? 'Zuletzt ' + relativeDay(last) : 'Noch nie trainiert'}</span></div></div></section>`;
-  body += section({ header: 'Übungen', body: preview.map(({ item, ex, prev, suggested, start }, i) => {
-    if (!ex) return row(`<span class="sbadge">${i + 1}</span><span class="muted">Gelöschte Übung</span>`);
+  const rows = preview.map(({ item, ex, prev, suggested, start }) => {
+    if (!ex) return row('<span class="muted">Gelöschte Übung</span>');
+    const isTime = ex.kind === 'time';
     const sets = `${item.sets} ${item.sets === 1 ? 'Satz' : 'Sätze'}${ex.kind === 'unilateral' ? ' pro Seite' : ''}`;
-    let plan_;
-    if (ex.kind === 'time') plan_ = `${sets} · Ziel ${formatDuration(ex.targetSeconds)}`;
-    else if (suggested != null) plan_ = `${sets} · ${formatKg(suggested)} × ${ex.targetRepsMin}`;
-    else if (prev) plan_ = `${sets} · wie zuletzt`;
-    else plan_ = `${sets} · ${formatKg(start)} × ${ex.targetRepsMin}`;
-    return row(`<span class="sbadge">${i + 1}</span><div class="col">
-      <b class="ell">${esc(ex.name)}</b>
-      <span class="sub">${esc(plan_)}</span>
-      ${prev ? `<span class="cap">Zuletzt (${fmtDate(prev.workout.date, { day: 'numeric', month: 'short' })}): ${esc(setsSummary(prev.entry))}</span>` : ''}
-      ${suggested != null ? `<span class="cap green bold">Steigerung: ${formatKg(suggested)} (+${formatKg(ex.increment)})</span>` : ''}
-    </div>`, { a: act(() => push('exercise', { id: ex.id })), chevron: true });
-  }).join('') || row('<span class="muted">Noch keine Übungen im Plan.</span>') });
-  body += section({ body: row(`${icon('sliders')}<span>Plan bearbeiten</span>`, { cls: 'link', a: act(() => push('planEdit', { id: plan.id })) }) });
+    const value = isTime ? formatDuration(ex.targetSeconds) : formatKg(suggested ?? (prev ? bestWeight(prev.entry) : start));
+    return row(`<div class="col"><b class="ell">${esc(ex.name)}</b>
+      <span class="cap">${sets}${prev ? ` · zuletzt ${esc(setsSummary(prev.entry))}` : ''}</span></div>
+      <div class="val">${big(value)}${suggested != null ? `<span class="inc">${icon('arrowup')}${formatKg(ex.increment)}</span>` : ''}</div>`,
+    { a: act(() => push('exercise', { id: ex.id })) });
+  }).join('');
+  const total = planSets(plan);
+  const body = `<section class="sec"><h1 class="title">${esc(plan.name)}</h1>
+      <p class="cap">${preview.length} Übungen · ${total} Sätze · ${last ? 'zuletzt ' + relativeDay(last) : 'noch nie trainiert'}</p></section>` +
+    `<section class="sec"><div class="card ruled">${rows || row('<span class="muted">Noch keine Übungen im Plan.</span>')}</div></section>` +
+    muscleSection(planLoads(plan), 'plan-' + plan.id, 'Diese Muskeln trainierst du');
   return {
-    title: plan.name,
+    title: '',
+    right: navBtn('Bearbeiten', act(() => push('planEdit', { id: plan.id })), { bold: true }),
     body,
-    bottom: `<div class="nextstep"><button class="primary big wide" style="background:${c}" data-a="${act(() => startWorkout(plan))}">${icon('play')}Training starten</button></div>`
+    bottom: `<div class="nextstep"><button class="primary big wide" data-a="${act(() => startWorkout(plan))}">${icon('play', 'fillic')}Training starten</button></div>`
   };
 };
 
+const planSets = plan => plan.items.reduce((a, i) => a + (store.exercise(i.exerciseId)?.kind === 'unilateral' ? 2 : 1) * i.sets, 0);
+
 // ========== Körpergewicht ==========
-function bodyWeightRow() {
+function bodyWeightCard() {
   const list = store.bodyWeights;
   const last = list[list.length - 1];
-  const inner = last
-    ? `<div class="col"><span>Aktuell <b class="num">${fmtNum(last.kg)} kg</b></span><span class="cap">${relativeDay(last.date)}${trendText(list) ? ' · ' + trendText(list) : ''}</span></div>`
-    : `<div class="col"><span>Körpergewicht eintragen</span><span class="cap">und die Entwicklung verfolgen</span></div>`;
-  return row(`${icon('scale')}${inner}`, { a: act(() => push('bodyweight')), chevron: true, cls: 'bwrow' });
+  const recent = list.slice(-10);
+  let spark = '';
+  if (recent.length > 1) {
+    const v = recent.map(b => b.kg), lo = Math.min(...v), hi = Math.max(...v);
+    const pts = recent.map((b, i) => [4 + i * 102 / (recent.length - 1), 34 - (hi === lo ? .5 : (b.kg - lo) / (hi - lo)) * 28]);
+    const e = pts[pts.length - 1];
+    spark = `<svg class="spark" viewBox="0 0 110 40" aria-hidden="true"><polyline points="${pts.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ')}"/><circle cx="${e[0]}" cy="${e[1].toFixed(1)}" r="4"/></svg>`;
+  }
+  return `<div class="plancard" role="button" tabindex="0" data-a="${act(() => push('bodyweight'))}"><div class="col"><span class="cap">Körpergewicht${last ? ' · ' + relativeDay(last.date) : ''}</span>
+    ${last ? big(formatKg(last.kg)) : '<b>Eintragen und Entwicklung verfolgen</b>'}</div>${spark || icon('chevron', 'chev')}</div>`;
 }
 
 /** Veränderung gegenüber dem Wert von vor etwa 30 Tagen */
@@ -110,37 +111,51 @@ VIEWS.bodyweight = pg => {
   const s = pg.s;
   const list = store.bodyWeights;
   const last = list[list.length - 1];
-  if (!s.init) Object.assign(s, { init: true, val: last ? fmtNum(last.kg) : '', day: toDateInput(Date.now()), range: 90 });
+  if (!s.init) Object.assign(s, { init: true, range: 90 });
+  let body = '';
+  if (list.length) {
+    const first = list[0];
+    const trend = trendText(list);
+    body += `<section class="sec bwhead"><h1>${big(formatKg(last.kg), 'xxl')}</h1>${trend ? `<span class="right"><b>${esc(trend.split(' in ')[0])}</b><span class="cap">in ${esc(trend.split(' in ')[1])}</span></span>` : ''}</section>`;
+    const from = s.range ? Date.now() - s.range * 86400000 : -Infinity;
+    const pts = list.filter(b => b.date >= from).map(b => ({ t: b.date, v: b.kg }));
+    body += section({ body: `<div class="pad"><div class="mb">${seg(BW_RANGES, s.range, v => { s.range = v; s.sel = null; render(); })}</div>${pts.length
+      ? chart(pts, s, 'kg', false) : '<p class="sub center">Keine Einträge in diesem Zeitraum.</p>'}</div>` });
+    body += `<section class="sec">${stats([[signed(last.kg - first.kg) + ' kg', 'Seit Beginn'], [formatKg(Math.min(...list.map(b => b.kg))), 'Tiefstwert'], [list.length, list.length === 1 ? 'Eintrag' : 'Einträge']])}</section>`;
+    body += section({ header: 'Einträge', body: [...list].reverse().map((b, i, arr) => {
+      const prev = arr[i + 1];
+      return row(`<span class="grow">${fmtDate(b.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>${prev ? `<span class="muted num">${signed(b.kg - prev.kg)}</span>` : ''}<b class="num">${formatKg(b.kg)}</b>
+        <button class="iconbtn" data-a="${act(() => actionSheet(`Eintrag vom ${fmtDate(b.date, { day: 'numeric', month: 'long' })} löschen?`, [{ label: 'Löschen', destructive: true, fn: () => store.deleteBodyWeight(b) }]))}" aria-label="Löschen">${icon('trash')}</button>`);
+    }).join('') });
+  } else body = empty('Trag dein Gewicht ein, um die Entwicklung zu sehen.', 'scale');
+  return {
+    title: 'Körpergewicht', body,
+    bottom: `<div class="nextstep"><button class="primary big wide" data-a="${act(() => openModal('bodyweightNew'))}">${icon('plus')}Gewicht eintragen</button></div>`
+  };
+};
+
+VIEWS.bodyweightNew = pg => {
+  const s = pg.s;
+  const list = store.bodyWeights;
+  if (!s.init) Object.assign(s, { init: true, val: list.length ? fmtNum(list[list.length - 1].kg) : '', day: toDateInput(Date.now()) });
   const save = () => {
     const kg = parseNum(s.val);
     if (kg == null || kg < 20 || kg > 400) { toast('Bitte ein Gewicht in kg eingeben'); return; }
     const [y, m, d] = s.day.split('-').map(Number);
     const date = sameDay(new Date(y, m - 1, d).getTime(), Date.now()) ? Date.now() : new Date(y, m - 1, d, 8).getTime();
+    closeModal();
     store.addBodyWeight(round2(kg), date);
-    toast(`${fmtNum(round2(kg))} kg eingetragen`);
+    toast(`${formatKg(round2(kg))} eingetragen`);
   };
-  let body = section({ header: 'Neuer Eintrag', body:
-    row(`<span class="grow">Gewicht</span><input class="amount" type="text" inputmode="decimal" placeholder="0,0" value="${esc(s.val)}" data-in="${act(v => { s.val = v; })}"><span class="cap unit">kg</span>`) +
-    row(`<span class="grow">Datum</span><input class="date" type="date" value="${s.day}" max="${toDateInput(Date.now())}" data-ch="${act(v => { if (v) s.day = v; render(); })}">`) +
-    row(`${icon('plus')}<span>Eintragen</span>`, { cls: 'link', a: act(save) }),
-    footer: 'Pro Tag zählt ein Wert. Trägst du am selben Tag erneut ein, wird er ersetzt. Am besten immer morgens vor dem Frühstück wiegen.' });
-
-  if (list.length) {
-    const first = list[0];
-    const tiles = `<div class="tiles3">${statTile(fmtNum(last.kg) + ' kg', 'Aktuell')}${statTile(signed(last.kg - first.kg) + ' kg', 'Seit Beginn')}${statTile(fmtNum(round2(Math.min(...list.map(b => b.kg)))) + ' kg', 'Tiefstwert')}</div>`;
-    const from = s.range ? Date.now() - s.range * 86400000 : -Infinity;
-    const pts = list.filter(b => b.date >= from).map(b => ({ t: b.date, v: b.kg }));
-    body += `<section class="sec">${tiles}</section>`;
-    body += section({ header: 'Entwicklung', body: `<div class="pad"><div class="mb">${seg(BW_RANGES, s.range, v => { s.range = v; s.sel = null; render(); })}</div>${pts.length
-      ? chart(pts, s, 'kg', false) : '<p class="sub center">Keine Einträge in diesem Zeitraum.</p>'}${trendText(list) ? `<p class="cap center">${esc(trendText(list))}</p>` : ''}</div>` });
-    body += section({ header: 'Alle Einträge', body: [...list].reverse().map((b, i, arr) => {
-      const prev = arr[i + 1];
-      const diff = prev ? `<span class="cap num">${signed(b.kg - prev.kg)}</span>` : '';
-      return row(`<span class="grow">${fmtDate(b.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</span>${diff}<b class="num">${fmtNum(b.kg)} kg</b>
-        <button class="iconbtn" data-a="${act(() => actionSheet(`Eintrag vom ${fmtDate(b.date, { day: 'numeric', month: 'long' })} löschen?`, [{ label: 'Löschen', destructive: true, fn: () => store.deleteBodyWeight(b) }]))}" aria-label="Löschen">${icon('trash')}</button>`);
-    }).join('') });
-  }
-  return { title: 'Körpergewicht', body };
+  return {
+    title: 'Gewicht eintragen',
+    left: navBtn('Abbrechen', act(closeModal)),
+    body: section({ body:
+      row(`<label class="grow" for="bw-kg">Gewicht</label><input id="bw-kg" class="amount" type="text" inputmode="decimal" placeholder="0,0" value="${esc(s.val)}" data-in="${act(v => { s.val = v; })}"><span class="cap unit">kg</span>`) +
+      row(`<label class="grow" for="bw-day">Datum</label><input id="bw-day" class="date" type="date" value="${s.day}" max="${toDateInput(Date.now())}" data-ch="${act(v => { if (v) s.day = v; render(); })}">`),
+      footer: 'Pro Tag zählt ein Wert. Trägst du am selben Tag erneut ein, wird er ersetzt. Am besten immer morgens vor dem Frühstück wiegen.' }),
+    bottom: `<div class="nextstep"><button class="primary big wide" data-a="${act(save)}">Eintragen</button></div>`
+  };
 };
 
 const signed = d => `${d > 0 ? '+' : d < 0 ? '−' : '±'}${fmtNum(Math.abs(round2(d)))}`;
@@ -154,20 +169,18 @@ VIEWS.history = pg => {
   const s = pg.s;
   if (!s.month) { const d = new Date(); s.month = new Date(d.getFullYear(), d.getMonth(), 1).getTime(); }
   const workouts = store.finishedWorkouts;
-  let body = section({ header: 'Diese Woche', body: `<div class="pad">${weekStats(workouts)}</div>` });
-  body += section({ header: 'Körpergewicht', body: bodyWeightRow() });
-  body += section({ body: `<div class="pad">${calendar(s, workouts)}</div>` });
+  let body = `<section class="sec"><h3 class="sec-h">Diese Woche</h3>${weekStats(workouts)}</section>`;
+  body += section({ body: `<div class="calbox">${calendar(s, workouts)}</div>` });
   body += section({
     header: 'Alle Trainings',
-    body: workouts.length ? workouts.map(w => {
-      const c = w.planColor ? planColor(w.planColor) : 'var(--gray)';
-      return row(`<i class="dot" style="background:${c}"></i><div class="col"><div class="line"><b class="grow">${esc(workoutTitle(w))}</b><span class="sub">${fmtDate(w.date, { weekday: 'short', day: 'numeric', month: 'short' })}</span></div>
-        <span class="cap num">${setCount(w)} Sätze · ${formatKg(totalVolume(w))} · ${formatDuration(workoutDuration(w))}</span></div>
+    body: workouts.length ? workouts.map(w => row(`<div class="col"><b class="h3">${esc(workoutTitle(w))}</b>
+        <span class="cap num">${setCount(w)} Sätze · ${volumeText(totalVolume(w))} · ${formatDuration(workoutDuration(w))}</span></div>
+        <span class="cap">${fmtDate(w.date, { weekday: 'short', day: 'numeric', month: 'short' })}</span>
         <button class="iconbtn" data-a="${act(() => actionSheet(`${workoutTitle(w)} vom ${fmtDate(w.date, { day: 'numeric', month: 'long' })} löschen?`, [
           { label: 'Training löschen', destructive: true, fn: () => store.deleteWorkout(w) }]))}" aria-label="Löschen">${icon('trash')}</button>`,
-      { a: act(() => push('workout', { id: w.id })), chevron: true });
-    }).join('') : row('<span class="muted">Noch keine abgeschlossenen Trainings.</span>')
+      { a: act(() => push('workout', { id: w.id })) })).join('') : row('<span class="muted">Noch keine abgeschlossenen Trainings.</span>')
   });
+  body += `<section class="sec">${bodyWeightCard()}</section>`;
   return { title: 'Verlauf', body };
 };
 
@@ -183,11 +196,10 @@ function weekStats(workouts) {
   }
   const groups = Object.entries(counts).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   const max = Math.max(1, ...groups.map(g => g[1]));
-  let html = `<div class="tiles3">${statTile(week.length, 'Trainings')}${statTile(sets, 'Sätze')}${statTile(volumeText(volume), 'Volumen')}</div>`;
-  if (!groups.length) html += `<p class="sub mt">Diese Woche noch kein Training – leg los!</p>`;
-  else html += `<div class="mt"><div class="cap bold">Sätze pro Muskelgruppe</div>${groups.map(([g, n]) =>
-    `<div class="gbar"><span class="cap1 gl">${esc(g)}</span><div class="gtrack"><div style="width:${Math.max(3, n / max * 100).toFixed(1)}%"></div></div><span class="cap num gn">${n}</span></div>`).join('')}</div>`;
-  return html;
+  const html = stats([[week.length, week.length === 1 ? 'Training' : 'Trainings'], [sets, 'Sätze'], [volumeText(volume), 'Volumen']]);
+  if (!groups.length) return html + '<p class="sub mt">Diese Woche noch kein Training.</p>';
+  return html + `<div class="mt">${groups.map(([g, n]) =>
+    `<div class="gbar"><span class="gl">${esc(g)}</span><div class="gtrack"><div style="width:${Math.max(3, n / max * 100).toFixed(1)}%"></div></div><b class="num gn">${n}</b></div>`).join('')}<p class="cap mt">Sätze pro Muskelgruppe</p></div>`;
 }
 
 function calendar(s, workouts) {
@@ -202,9 +214,10 @@ function calendar(s, workouts) {
   for (let d = 1; d <= days; d++) {
     const t = new Date(y, mo, d).getTime();
     const ws = inMonth.filter(w => sameDay(w.date, t));
-    const today = sameDay(t, Date.now());
-    const c = ws.length ? (ws[0].planColor ? planColor(ws[0].planColor) : 'var(--gray)') : '';
-    cells += `<span class="cal-d ${ws.length ? 'has' : ''} ${today ? 'today' : ''}" ${c ? `style="background:${c}"` : ''}>${d}</span>`;
+    const cls = `cal-d ${ws.length ? 'has' : ''} ${sameDay(t, Date.now()) ? 'today' : ''} ${t > Date.now() ? 'future' : ''}`;
+    cells += ws.length
+      ? `<button class="${cls}" data-a="${act(() => push('workout', { id: ws[0].id }))}" aria-label="${d}. ${esc(workoutTitle(ws[0]))}">${d}<small>${esc(ws[0].planName || 'Frei')}</small></button>`
+      : `<span class="${cls}">${d}</span>`;
   }
   return `<div class="line"><button class="navbtn" data-a="${shift(-1)}" aria-label="Voriger Monat">${icon('back')}</button>
     <b class="grow center">${fmtDate(s.month, { month: 'long', year: 'numeric' })}</b>
@@ -217,28 +230,18 @@ function calendar(s, workouts) {
 VIEWS.plans = pg => {
   const s = pg.s;
   const plans = store.plans;
-  const move = (i, d) => { const j = i + d; if (j < 0 || j >= plans.length) return; [plans[i], plans[j]] = [plans[j], plans[i]]; plans.forEach((p, k) => { p.order = k; }); store.changed(); };
-  const body = section({
-    body: plans.map((p, i) => s.edit
-      ? row(`<i class="dot" style="background:${planColor(p.colorName)}"></i><span class="grow">${esc(p.name)}</span>
-          ${reorderBtns(() => move(i, -1), () => move(i, 1), i === 0, i === plans.length - 1)}
-          <button class="iconbtn destr" data-a="${act(() => actionSheet(`Plan „${p.name}“ löschen?`, [{ label: 'Plan löschen', destructive: true, fn: () => {
-            store.state.plans = store.state.plans.filter(x => x !== p); store.changed(); } }]))}" aria-label="Löschen">${icon('trash')}</button>`)
-      : row(`<i class="dot" style="background:${planColor(p.colorName)}"></i><div class="col"><b>${esc(p.name)}</b><span class="cap">${p.items.length} Übungen</span></div>`,
-        { a: act(() => push('planEdit', { id: p.id })), chevron: true })
-    ).join('') || row('<span class="muted">Noch keine Pläne.</span>')
+  const plan = plans.find(p => p.id === s.id) || plans[0];
+  const add = act(() => {
+    const p = { id: uid(), name: 'Neuer Plan', order: plans.length, colorName: PLAN_COLORS[plans.length % PLAN_COLORS.length], createdAt: Date.now(), items: [] };
+    store.state.plans.push(p);
+    s.id = p.id; s.edit = false;
+    store.changed();
   });
   return {
     title: 'Pläne',
-    left: plans.length ? navBtn(s.edit ? 'Fertig' : 'Bearbeiten', act(() => { s.edit = !s.edit; render(); }), { bold: !!s.edit }) : null,
-    right: navBtn(icon('plus'), act(() => {
-      const color = PLAN_COLORS[store.state.plans.length % PLAN_COLORS.length];
-      const p = { id: uid(), name: 'Neuer Plan', order: plans.length, colorName: color, createdAt: Date.now(), items: [] };
-      store.state.plans.push(p);
-      store.changed();
-      push('planEdit', { id: p.id });
-    }), { label: 'Neuer Plan' }),
-    body
+    right: navBtn(icon('plus'), add, { label: 'Neuer Plan' }),
+    body: plan ? `<section class="sec">${seg(plans.map(p => ({ value: p.id, label: p.name })), plan.id, id => { s.id = id; s.edit = false; render(); })}</section>${planEditor(plan, s)}`
+      : empty('Noch keine Pläne.', 'list')
   };
 };
 
@@ -249,36 +252,46 @@ function reorderBtns(up, down, upDis, downDis) {
 VIEWS.planEdit = pg => {
   const plan = store.plan(pg.p.id);
   if (!plan) return { title: 'Plan', body: empty('Diesen Plan gibt es nicht mehr.') };
-  const s = pg.s;
+  return { title: plan.name, body: planEditor(plan, pg.s, pop) };
+};
+
+function planEditor(plan, s, onDeleted) {
   const items = [...plan.items].sort((a, b) => a.order - b.order);
   const move = (i, d) => { const j = i + d; if (j < 0 || j >= items.length) return; [items[i], items[j]] = [items[j], items[i]]; items.forEach((it, k) => { it.order = k; }); store.changed(); };
 
-  let body = section({ header: 'Plan', body:
-    row(`<input class="field" type="text" placeholder="Name" value="${esc(plan.name)}" data-ch="${act(v => { plan.name = v.trim() || plan.name; store.changed(); })}">`) +
-    selectRow('Farbe', PLAN_COLORS.map(c => [c, planColorTitle(c)]), plan.colorName, v => { plan.colorName = v; store.changed(); })
-  });
   const rows = items.map((item, i) => {
     const ex = store.exercise(item.exerciseId);
     const uni = ex?.kind === 'unilateral', isTime = ex?.kind === 'time';
-    const head = `<div class="line"><b class="grow">${esc(ex?.name || 'Gelöschte Übung')}</b>${s.edit
-      ? `${reorderBtns(() => move(i, -1), () => move(i, 1), i === 0, i === items.length - 1)}<button class="iconbtn destr" data-a="${act(() => { plan.items = plan.items.filter(x => x !== item); store.changed(); })}" aria-label="Entfernen">${icon('trash')}</button>` : ''}</div>`;
-    const sets = stepper(`<span class="small">${item.sets} ${item.sets === 1 ? 'Satz' : 'Sätze'}${uni ? ' pro Seite' : ''}</span>`,
-      () => { item.sets = Math.max(1, item.sets - 1); store.changed(); }, () => { item.sets = Math.min(10, item.sets + 1); store.changed(); },
-      { minusDisabled: item.sets <= 1, plusDisabled: item.sets >= 10 });
-    const weight = isTime ? '' : `<div class="line"><span class="small grow">Startgewicht</span><input class="amount" type="text" inputmode="decimal" value="${fmtNum(item.startWeight)}" data-ch="${act(v => { const n = parseNum(v); if (n != null && n >= 0) item.startWeight = round2(n); store.changed(); })}"><span class="cap unit">${esc(weightUnit(ex))}</span></div>`;
-    return row(`<div class="col gap">${head}${sets}${weight}</div>`);
+    const name = esc(ex?.name || 'Gelöschte Übung');
+    if (s.edit) return row(`<b class="grow">${name}</b>${reorderBtns(() => move(i, -1), () => move(i, 1), i === 0, i === items.length - 1)}
+      <button class="iconbtn" data-a="${act(() => { plan.items = plan.items.filter(x => x !== item); store.changed(); })}" aria-label="${name} entfernen">${icon('trash')}</button>`);
+    const set = d => act(() => { item.sets = Math.min(10, Math.max(1, item.sets + d)); store.changed(); });
+    return row(`<div class="col"><b>${name}</b>${isTime ? `<span class="cap">Zielzeit ${formatDuration(ex.targetSeconds)}</span>`
+      : `<label class="cap startw">Start <input class="amount" type="text" inputmode="decimal" value="${fmtNum(item.startWeight)}" data-ch="${act(v => { const n = parseNum(v); if (n != null && n >= 0) item.startWeight = round2(n); store.changed(); })}"> ${esc(weightUnit(ex))}</label>`}</div>
+      <div class="setstep"><div class="stepper"><button ${item.sets <= 1 ? 'disabled' : ''} data-a="${set(-1)}" aria-label="${name}: weniger Sätze">${icon('minus')}</button><b class="num">${item.sets}</b><button ${item.sets >= 10 ? 'disabled' : ''} data-a="${set(1)}" aria-label="${name}: mehr Sätze">${icon('plus')}</button></div>
+      <span class="cap">${uni ? 'Sätze pro Seite' : 'Sätze'}</span></div>`);
   }).join('');
-  body += section({
-    header: `<span class="grow">Übungen</span>${items.length ? `<button class="inline-link nocase" data-a="${act(() => { s.edit = !s.edit; render(); })}">${s.edit ? 'Fertig' : 'Reihenfolge ändern'}</button>` : ''}`,
-    body: rows + row(`${icon('plus')}<span>Übung hinzufügen</span>`, { cls: 'link', a: act(() => openModal('picker', { onSelect: ex => {
-      const order = plan.items.length ? Math.max(...plan.items.map(x => x.order)) + 1 : 0;
-      plan.items.push({ id: uid(), order, sets: ex.kind === 'unilateral' ? 2 : 3, startWeight: ex.defaultWeight, exerciseId: ex.id });
-      store.changed();
-    } })) }),
-    footer: 'Das Startgewicht wird nur genutzt, solange es für die Übung in diesem Plan noch keinen Verlauf gibt. Danach übernimmt die App dein letztes Gewicht.'
+  let body = section({
+    header: `<span class="grow">${items.length} ${items.length === 1 ? 'Übung' : 'Übungen'}, ${planSets(plan)} Sätze</span>${items.length ? `<button class="inline-link" data-a="${act(() => { s.edit = !s.edit; render(); })}">${s.edit ? 'Fertig' : 'Reihenfolge ändern'}</button>` : ''}`,
+    body: rows || row('<span class="muted">Noch keine Übungen im Plan.</span>'),
+    footer: 'Das Startgewicht zählt nur, solange es für die Übung in diesem Plan noch keinen Verlauf gibt.'
   });
-  return { title: plan.name, body };
-};
+  body += `<section class="sec"><button class="outline wide" data-a="${act(() => openModal('picker', { onSelect: ex => {
+    const order = plan.items.length ? Math.max(...plan.items.map(x => x.order)) + 1 : 0;
+    plan.items.push({ id: uid(), order, sets: ex.kind === 'unilateral' ? 2 : 3, startWeight: ex.defaultWeight, exerciseId: ex.id });
+    store.changed();
+  } }))}">${icon('plus')}Übung hinzufügen</button></section>`;
+  const plans = store.plans, pi = plans.findIndex(p => p.id === plan.id);
+  const movePlan = d => { const j = pi + d; if (j < 0 || j >= plans.length) return; [plans[pi], plans[j]] = [plans[j], plans[pi]]; plans.forEach((p, k) => { p.order = k; }); store.changed(); };
+  body += section({ header: 'Plan', body:
+    row(`<label class="grow" for="pn-${plan.id}">Name</label><input id="pn-${plan.id}" class="field r" type="text" value="${esc(plan.name)}" data-ch="${act(v => { plan.name = v.trim() || plan.name; store.changed(); })}">`) +
+    (plans.length > 1 ? row(`<span class="grow">Position ${pi + 1} von ${plans.length}</span>${reorderBtns(() => movePlan(-1), () => movePlan(1), pi === 0, pi === plans.length - 1)}`) : '') +
+    row(`${icon('trash')}<span>Plan löschen</span>`, { cls: 'link destr', a: act(() => actionSheet(`Plan „${plan.name}“ löschen?`, [{ label: 'Plan löschen', destructive: true, fn: () => {
+      if (onDeleted) onDeleted();
+      store.state.plans = store.state.plans.filter(x => x.id !== plan.id); store.changed(); } }])) })
+  });
+  return body;
+}
 
 // ========== Übungen ==========
 VIEWS.exercises = pg => {
@@ -298,19 +311,19 @@ VIEWS.exercise = pg => {
     .filter(({ entry, workout }) => workout.isFinished && doneSets(entry).length)
     .sort((a, b) => b.workout.date - a.workout.date);
   const ch = fn => v => { fn(v); store.changed(); };
-  let body = '';
+  let body = `<section class="sec"><h1 class="title sm">${esc(ex.name)}</h1><p class="cap">${esc(ex.muscleGroup)} · ${esc(kindTitle(ex.kind))}</p></section>`;
 
   if (history.length) {
-    body += section({ header: 'Bestleistung', body: isTime
-      ? kv('Längste Zeit', formatDuration(Math.max(...history.map(h => bestDuration(h.entry))))) + kv('Trainings', history.length)
-      : kv('Höchstes Gewicht', formatKg(Math.max(...history.map(h => bestWeight(h.entry))))) +
-        kv('Geschätztes 1RM', formatKg(Math.max(...history.map(h => bestOneRepMax(h.entry))))) + kv('Trainings', history.length) });
+    const max = f => Math.max(...history.map(h => f(h.entry)));
+    body += `<section class="sec">${stats(isTime
+      ? [[formatDuration(max(bestDuration)), 'Längste Zeit'], [history.length, 'Trainings']]
+      : [[formatKg(max(bestWeight)), 'Höchstgewicht'], [formatKg(Math.round(max(bestOneRepMax) * 10) / 10), '1RM geschätzt'], [history.length, history.length === 1 ? 'Training' : 'Trainings']])}</section>`;
     const points = [...history].reverse().map(h => ({ t: h.workout.date, v: isTime ? bestDuration(h.entry) : bestWeight(h.entry) }));
-    body += section({ header: isTime ? 'Längste Zeit pro Training' : 'Höchstes Gewicht pro Training',
-      body: `<div class="pad">${chart(points, pg.s, isTime ? 's' : weightUnit(ex), isTime)}</div>` });
+    body += section({ body: `<div class="pad"><b>${isTime ? 'Längste Zeit' : 'Höchstes Gewicht'} pro Training</b>${chart(points, pg.s, isTime ? 's' : weightUnit(ex), isTime)}</div>` });
   }
+  body += muscleSection(exerciseLoads(ex), 'ex-' + ex.id, 'Trainierte Muskeln', ex);
 
-  let settings = row(`<input class="field" type="text" value="${esc(ex.name)}" placeholder="Name" data-ch="${act(ch(v => { if (v.trim()) ex.name = v.trim(); }))}">`) +
+  let settings = row(`<label class="grow" for="exn">Name</label><input id="exn" class="field r" type="text" value="${esc(ex.name)}" placeholder="Name" data-ch="${act(ch(v => { if (v.trim()) renameExercise(ex, v.trim()); }))}">`) +
     selectRow('Muskelgruppe', MUSCLE_GROUPS.map(g => [g, g]), ex.muscleGroup, ch(v => { ex.muscleGroup = v; })) +
     selectRow('Art', KINDS.map(k => [k.id, k.title]), ex.kind, ch(v => { ex.kind = v; }));
   const step = (label, key, min, max, by, fmt = x => x) => row(stepper(`<span>${label}: <b class="num">${fmt(ex[key])}</b></span>`,
@@ -334,10 +347,8 @@ VIEWS.exercise = pg => {
   body += section({ body: row(`${icon('trash')}<span>Übung löschen</span>`, { cls: 'link destr', a: act(() => actionSheet(
     `„${ex.name}“ löschen?${history.length ? ' Im Verlauf steht sie danach als „Gelöschte Übung“.' : ''}`,
     [{ label: 'Übung löschen', destructive: true, fn: () => { pop(); store.deleteExercise(ex); } }])) }) });
-  return { title: ex.name, body };
+  return { title: '', body };
 };
-
-const kv = (k, v) => row(`<span class="grow">${esc(k)}</span><span class="muted num">${esc(v)}</span>`);
 
 function niceStep(raw) {
   const p = Math.pow(10, Math.floor(Math.log10(raw || 1)));

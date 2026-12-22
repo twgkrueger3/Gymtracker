@@ -2,6 +2,7 @@
 import { store, workoutTitle } from './store.js';
 import { ui, VIEWS, act, render, pop, closeModal, setRender, paint, resetHandlers, installEvents, esc, icon, navBtn, toast } from './ui.js';
 import { takeTick, beep, unlockAudio, requestWakeLock, releaseWakeLock } from './device.js';
+import { mountModel } from './muscles.js';
 import './views-workout.js';
 import './views-main.js';
 
@@ -11,28 +12,29 @@ const root = document.getElementById('app');
 const TABS = [
   { id: 'home', label: 'Training', icon: 'dumbbell' },
   { id: 'history', label: 'Verlauf', icon: 'calendar' },
-  { id: 'plans', label: 'Pläne', icon: 'clipboard' },
+  { id: 'plans', label: 'Pläne', icon: 'list' },
   { id: 'exercises', label: 'Übungen', icon: 'figure' }
 ];
 
-function navBar(v, backLabel) {
-  const left = backLabel ? navBtn(`${icon('back')}<span>${esc(backLabel)}</span>`, act(pop), { label: 'Zurück' }) : (v.left || '');
-  return `<header class="nav"><div class="nav-l">${left}</div><div class="nav-t">${esc(v.title || '')}</div><div class="nav-r">${v.right || ''}</div></header>`;
+function navBar(v, backLabel, isRoot) {
+  if (isRoot) return `<header class="nav root"><h1>${esc(v.title || '')}</h1><div class="nav-r">${v.right || ''}</div></header>`;
+  const left = backLabel ? navBtn(icon('back'), act(pop), { label: 'Zurück' }) : (v.left || '');
+  return `<header class="nav"><div class="nav-l">${left}</div><div class="nav-t">${v.titleHtml || esc(v.title || '')}</div><div class="nav-r">${v.right || ''}</div></header>`;
 }
 
-function pageHTML(pg, backLabel) {
+function pageHTML(pg, backLabel, isRoot = false) {
   const v = VIEWS[pg.view](pg);
-  return `<div class="page" ${v.style ? `style="${v.style}"` : ''}>${navBar(v, backLabel)}${v.top ? `<div class="topbar">${v.top}</div>` : ''}<main class="scroll" data-page="${pg.uid}">${v.body || ''}<div class="endpad"></div></main>${v.bottom ? `<div class="bottombar">${v.bottom}</div>` : ''}</div>`;
+  return `<div class="page" ${v.style ? `style="${v.style}"` : ''}>${navBar(v, backLabel, isRoot)}${v.top ? `<div class="topbar">${v.top}</div>` : ''}<main class="scroll" data-page="${pg.uid}">${v.body || ''}<div class="endpad"></div></main>${v.bottom ? `<div class="bottombar">${v.bottom}</div>` : ''}</div>`;
 }
 
 function buildApp() {
   const stack = ui.stacks[ui.tab];
   const pg = stack.length ? stack[stack.length - 1] : ui.roots[ui.tab];
-  let html = `<div class="screen" data-key="tab-${ui.tab}">${pageHTML(pg, stack.length ? 'Zurück' : null)}</div>`;
+  let html = `<div class="screen" data-key="tab-${ui.tab}">${pageHTML(pg, stack.length ? 'Zurück' : null, !stack.length)}</div>`;
   html += `<nav class="tabbar">${TABS.map(t => `<button class="${t.id === ui.tab ? 'on' : ''}" data-a="${act(() => {
     if (ui.tab === t.id) ui.stacks[t.id] = []; else ui.tab = t.id;
     render();
-  })}">${icon(t.icon)}<span>${t.label}</span></button>`).join('')}</nav>`;
+  })}">${icon(t.icon)}<span>${t.label}</span><i></i></button>`).join('')}</nav>`;
   return html + overlays();
 }
 
@@ -61,6 +63,7 @@ setRender(() => {
   takeTick();
   const html = buildApp();
   paint(root, html);
+  mountModel();
   // nach dem Abhaken zur nächsten Übung scrollen
   if (ui.scrollTo) {
     const id = ui.scrollTo;

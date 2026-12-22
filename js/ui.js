@@ -67,6 +67,7 @@ function syncAttrs(from, to) {
   for (const { name, value } of [...to.attributes]) if (from.getAttribute(name) !== value) from.setAttribute(name, value);
 }
 function morph(from, to) {
+  if (from.hasAttribute('data-keep') && from.getAttribute('data-keep') === to.getAttribute('data-keep')) return; // z. B. 3D-Modell
   syncAttrs(from, to);
   const tag = from.tagName;
   if (tag === 'INPUT') {
@@ -141,7 +142,8 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 const I = {
   dumbbell: '<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
-  clipboard: '<rect x="5" y="4" width="14" height="18" rx="2"/><path d="M9 4V3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M9 11h6M9 15h6"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+  tune: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>',
   figure: '<circle cx="12" cy="4.5" r="2"/><path d="M4 9h16M12 9v6M12 15l-4 6M12 15l4 6M2 7v4M22 7v4"/>',
   stopwatch: '<circle cx="12" cy="14" r="8"/><path d="M12 10v4l2 2M10 2h4M12 2v4"/>',
   flag: '<path d="M4 22V4M4 4h13l-2 4 2 4H4"/>',
@@ -152,7 +154,7 @@ const I = {
   target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   history: '<path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l4 2"/>',
-  arrowup: '<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="M12 16V8M8 12l4-4 4 4" stroke="#fff"/>',
+  arrowup: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -173,9 +175,19 @@ export function icon(name, cls = '') {
   return `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[name] || ''}</svg>`;
 }
 
+/** Große Zahl mit kleiner Einheit: big('9,7 t') */
+export function big(text, cls = '') {
+  const m = /^(.*\d)\s(\D+)$/.exec(String(text));
+  return `<span class="big-n num ${cls}">${m ? `${esc(m[1])}<small> ${esc(m[2])}</small>` : esc(text)}</span>`;
+}
+/** Kennzahlen nebeneinander: [[Wert, Beschriftung], …] */
+export function stats(list) {
+  return `<div class="stats">${list.map(([v, l]) => `<div>${big(v)}<span class="cap">${esc(l)}</span></div>`).join('')}</div>`;
+}
+
 export function section({ header = '', footer = '', body = '', cls = '' } = {}) {
   if (!body && !header) return '';
-  return `<section class="sec ${cls}">${header ? `<h3 class="sec-h">${header}</h3>` : ''}<div class="card">${body}</div>${footer ? `<div class="sec-f">${footer}</div>` : ''}</section>`;
+  return `<section class="sec ${cls}">${header ? `<h3 class="sec-h">${header}</h3>` : ''}<div class="card ${header ? 'ruled' : ''}">${body}</div>${footer ? `<div class="sec-f">${footer}</div>` : ''}</section>`;
 }
 
 export function row(inner, { a = null, cls = '', chevron = false, label = '' } = {}) {

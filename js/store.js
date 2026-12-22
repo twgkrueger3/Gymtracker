@@ -57,10 +57,6 @@ export const KINDS = [
 export const MUSCLE_GROUPS = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Unterarme', 'Nacken',
   'Beine', 'Gesäß', 'Waden', 'Bauch', 'Sonstiges'];
 export const PLAN_COLORS = ['orange', 'blue', 'green', 'purple', 'red', 'teal', 'pink'];
-const COLOR_HEX = { orange: '#FF9500', blue: '#007AFF', green: '#34C759', purple: '#AF52DE', red: '#FF3B30', teal: '#30B0C7', pink: '#FF2D55' };
-const COLOR_TITLE = { orange: 'Orange', blue: 'Blau', green: 'Grün', purple: 'Lila', red: 'Rot', teal: 'Türkis', pink: 'Pink' };
-export const planColor = name => COLOR_HEX[name] || '#8E8E93';
-export const planColorTitle = name => COLOR_TITLE[name] || 'Grau';
 export const INCREMENTS = [1, 1.25, 2, 2.5, 5, 10];
 
 // ---------- Startdaten ----------
@@ -130,7 +126,22 @@ function seedState() {
     id: uid(), name: p.name, order: pi, colorName: p.color, createdAt: now,
     items: p.items.map(([n, sets, w], ii) => ({ id: uid(), order: ii, sets, startWeight: w, exerciseId: byName[n]?.id || null }))
   }));
-  return { version: 1, exercises, plans, workouts: [], bodyWeights: [], rest: null };
+  return splitCalfRaises({ version: 1, exercises, plans, workouts: [], bodyWeights: [], rest: null });
+}
+
+/**
+ * Wadenheben gibt es stehend und sitzend, mit eigenem Gewicht und Verlauf. Läuft einmal pro Datenstand:
+ * Die bisherige Übung wird zur stehenden Variante und behält ihren Verlauf.
+ */
+function splitCalfRaises(state) {
+  if (state.calfRaisesSplit) return state;
+  state.calfRaisesSplit = true;
+  const ex = state.exercises.find(e => e.name === 'Calf Raises');
+  if (!ex) return state;
+  ex.name = 'Calf Raises stehend';
+  ex.variantGroup = ex.variantGroup || 'Calf Raises';
+  state.exercises.push({ ...ex, id: uid(), name: 'Calf Raises sitzend', setupNote: '', createdAt: ex.createdAt + .5 });
+  return state;
 }
 
 // ---------- Speicher ----------
@@ -143,6 +154,7 @@ export const store = {
   load() {
     try { this.state = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { this.state = null; }
     if (!this.state || !Array.isArray(this.state.exercises)) { this.state = seedState(); this.persist(); }
+    if (!this.state.calfRaisesSplit) { splitCalfRaises(this.state); this.persist(); }
     if (!Array.isArray(this.state.bodyWeights)) this.state.bodyWeights = [];
     try { Object.assign(this.settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')); } catch { /* egal */ }
   },
@@ -194,6 +206,18 @@ export const store = {
       }
     }
     return best;
+  },
+
+  /**
+   * Reihenfolge im laufenden Training: Erledigte Übungen zuerst (so, wie sie beendet wurden),
+   * dann die aktuelle Übung, dann die offenen in Planreihenfolge.
+   */
+  trainingOrder(workout) {
+    const all = sortedEntries(workout);
+    const done = all.filter(isComplete).sort((a, b) => completedTime(a) - completedTime(b) || a.order - b.order);
+    const open = all.filter(e => !isComplete(e));
+    const current = open.find(e => e.id === workout.focusId) || open[0] || null;
+    return { done, current, open: open.filter(e => e !== current), all: [...done, ...(current ? [current] : []), ...open.filter(e => e !== current)] };
   },
 
   previousEntry(entry, workout) {
@@ -281,6 +305,9 @@ export const store = {
   finish(workout, endedAt = Date.now()) {
     for (const e of workout.entries) e.sets = e.sets.filter(s => s.isDone);
     workout.entries = workout.entries.filter(e => e.sets.length);
+    // Der Verlauf zeigt die Übungen in der Reihenfolge, in der sie wirklich trainiert wurden
+    [...workout.entries].sort((a, b) => completedTime(a) - completedTime(b) || a.order - b.order).forEach((e, i) => { e.order = i; });
+    delete workout.focusId;
     workout.endedAt = endedAt;
     workout.isFinished = true;
     this.state.rest = null;
@@ -416,7 +443,7 @@ export const store = {
     if (!data || !Array.isArray(data.exercises) || !Array.isArray(data.plans) || !Array.isArray(data.workouts)) {
       throw new Error('Das ist keine Gymtracker-Sicherung.');
     }
-    this.state = { version: 1, rest: null, bodyWeights: [], ...data };
+    this.state = splitCalfRaises({ version: 1, rest: null, bodyWeights: [], ...data });
     this.changed();
   },
   reset() { this.state = seedState(); this.changed(); }
@@ -435,16 +462,29 @@ export function entryVolume(e) {
   return doneSets(e).reduce((a, s) => a + s.weight * s.reps, 0);
 }
 export const isComplete = e => e.sets.length > 0 && e.sets.every(s => s.isDone);
+/** Zeitpunkt, zu dem die Übung zuerst fertig war (Korrekturen an einem Satz ändern die Reihenfolge nicht). */
+export const completedTime = e => e.doneAt || Math.max(0, ...e.sets.filter(s => s.isDone).map(s => s.completedAt || 0));
 export const workoutTitle = w => w.planName || 'Freies Training';
 export const setCount = w => w.entries.reduce((a, e) => a + e.sets.filter(s => s.isDone).length, 0);
 export const plannedSetCount = w => w.entries.reduce((a, e) => a + e.sets.length, 0);
 export const totalVolume = w => w.entries.reduce((a, e) => a + entryVolume(e), 0);
 export const workoutDuration = w => ((w.endedAt ?? Date.now()) - w.date) / 1000;
 
+/** Kurzform der Sätze: „50 kg × 8, 8, 8“, bei einseitigen Übungen „… pro Seite“ bzw. „L … · R …“. */
 export function setsSummary(e) {
   const list = doneSets(e).length ? doneSets(e) : sortedSets(e);
-  if (store.exercise(e.exerciseId)?.kind === 'time') return list.map(s => formatDuration(s.duration)).join(',  ');
-  return list.map(s => `${formatKg(s.weight)} × ${s.reps}${s.side ? ' ' + s.side : ''}`).join(',  ');
+  if (store.exercise(e.exerciseId)?.kind === 'time') return list.map(s => formatDuration(s.duration)).join(', ');
+  const text = sets => {
+    const groups = [];
+    for (const s of sets) {
+      const g = groups[groups.length - 1];
+      if (g && g.w === s.weight) g.r.push(s.reps); else groups.push({ w: s.weight, r: [s.reps] });
+    }
+    return groups.map(g => `${formatKg(g.w)} × ${g.r.join(', ')}`).join(' · ');
+  };
+  if (!list.some(s => s.side)) return text(list);
+  const l = text(list.filter(s => s.side === 'L')), r = text(list.filter(s => s.side === 'R'));
+  return l === r ? `${l} pro Seite` : [l && `L ${l}`, r && `R ${r}`].filter(Boolean).join(' / ');
 }
 
 // ---------- Hilfen zu Übungen ----------
@@ -454,7 +494,7 @@ export const weightUnit = ex => ex?.perSide ? 'kg/Seite' : 'kg';
 export function variantLabel(ex) {
   if (!ex.variantGroup || !ex.name.startsWith(ex.variantGroup)) return ex.name;
   const rest = ex.name.slice(ex.variantGroup.length).trim();
-  return rest || ex.name;
+  return rest ? rest[0].toUpperCase() + rest.slice(1) : ex.name;
 }
 export function targetText(ex) {
   const rest = `Pause ${formatDuration(ex.restSeconds)}`;

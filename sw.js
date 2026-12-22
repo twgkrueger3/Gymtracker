@@ -1,8 +1,10 @@
 // Offline-Cache. Bei einem Update der App VERSION erhöhen.
-const VERSION = 'gymtracker-web-2';
+const VERSION = 'gymtracker-web-3';
 const FILES = [
   './', './index.html', './styles.css', './manifest.webmanifest',
-  './js/app.js', './js/ui.js', './js/store.js', './js/device.js', './js/views-workout.js', './js/views-main.js', './icons/icon.svg'
+  './js/app.js', './js/ui.js', './js/store.js', './js/device.js', './js/views-workout.js', './js/views-main.js',
+  './js/muscles.js', './js/muscle-data.js', './js/muskelmodell.js', './vendor/three.module.min.js', './icons/icon.svg',
+  ...['barlow-latin-400', 'barlow-latin-500', 'barlow-latin-600', 'barlow-latin-700', 'barlow-condensed-latin-600', 'barlow-condensed-latin-700'].map(f => `./fonts/${f}-normal.woff2`)
 ];
 
 self.addEventListener('install', e => {
